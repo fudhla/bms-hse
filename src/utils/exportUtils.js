@@ -5,92 +5,92 @@ import ExcelJS from 'exceljs';
 // ── 1. DEFINISI STANDAR 9 FORMULIR RESMI PT BESMINDO MATERI SEWATAMA ──
 export const FORM_META_MAP = {
   apar_standar: {
-    title: 'INSPEKSI/V&V ALAT PEMADAM API RINGAN (STANDAR)',
-    subtitle: 'PORTABLE FIRE EXTINGUISHER MONTHLY INSPECTION FORM (STANDAR)',
+    title: 'APAR INSPECTION (KONVENSIONAL)',
+    subtitle: 'Lembar Pemeriksaan Bulanan Alat Pemadam Api Ringan (Konvensional)',
     docNo: 'BMSD/ 13/ FO/ HSE/ 12/ 25',
     rev: '06',
     effectiveDate: '29 Desember 2025'
   },
   apar_hybrid: {
-    title: 'INSPEKSI/V&V ALAT PEMADAM API RINGAN (HYBRID)',
-    subtitle: 'PORTABLE FIRE EXTINGUISHER MONTHLY INSPECTION FORM (HYBRID)',
+    title: 'APAR INSPECTION (HYBRID)',
+    subtitle: 'Lembar Pemeriksaan Bulanan Alat Pemadam Api Ringan (Hybrid)',
     docNo: 'BMSD/ 13/ FO/ HSE/ 12/ 25',
     rev: '06',
     effectiveDate: '29 Desember 2025'
   },
   apar: {
-    title: 'INSPEKSI/V&V ALAT PEMADAM API RINGAN (APAR)',
-    subtitle: 'PORTABLE FIRE EXTINGUISHER MONTHLY INSPECTION FORM',
+    title: 'APAR INSPECTION',
+    subtitle: 'Lembar Pemeriksaan Bulanan Alat Pemadam Api Ringan',
     docNo: 'BMSD/ 13/ FO/ HSE/ 12/ 25',
     rev: '06',
     effectiveDate: '29 Desember 2025'
   },
   apd: {
-    title: 'INSPEKSI/V&V ALAT PELINDUNG DIRI',
-    subtitle: 'PERSONAL PROTECTIVE EQUIPMENT (PPE) MONTHLY INSPECTION FORM',
+    title: 'PPE / APD INSPECTION',
+    subtitle: 'Lembar Pemeriksaan Bulanan Alat Pelindung Diri',
     docNo: 'BMSD / 22/ FO/HSE/01/26',
-    rev: '#05',
+    rev: '05',
     effectiveDate: '16 Januari 2026'
   },
   eyewash_standar: {
-    title: 'INSPEKSI/V&V SAFETY SHOWER & EYEWASH STATION (STANDAR)',
-    subtitle: 'EYE WASH & SHOWER INSPECTION FORM (STANDAR)',
+    title: 'EYE WASH & SHOWER INSPECTION (KONVENSIONAL)',
+    subtitle: 'Lembar Pemeriksaan Bulanan Alat Pencuci Mata & Bilas Tubuh Darurat (Konvensional)',
     docNo: 'BMSD/44/FO/HSE/12/25',
     rev: '04',
     effectiveDate: '29 Desember 2025'
   },
   eyewash_hybrid: {
-    title: 'INSPEKSI/V&V SAFETY SHOWER & EYEWASH STATION (HYBRID)',
-    subtitle: 'EYE WASH & SHOWER INSPECTION FORM (HYBRID)',
+    title: 'EYE WASH & SHOWER INSPECTION (HYBRID)',
+    subtitle: 'Lembar Pemeriksaan Bulanan Alat Pencuci Mata & Bilas Tubuh Darurat (Hybrid)',
     docNo: 'BMSD/44/FO/HSE/12/25',
     rev: '04',
     effectiveDate: '29 Desember 2025'
   },
   eyewash: {
-    title: 'INSPEKSI/V&V SAFETY SHOWER & EYEWASH STATION',
-    subtitle: 'EYE WASH & SHOWER INSPECTION FORM',
+    title: 'EYE WASH & SHOWER INSPECTION',
+    subtitle: 'Lembar Pemeriksaan Bulanan Alat Pencuci Mata & Bilas Tubuh Darurat',
     docNo: 'BMSD/44/FO/HSE/12/25',
     rev: '04',
     effectiveDate: '29 Desember 2025'
   },
   firstaid: {
-    title: 'INSPEKSI/V&V KOTAK PERTOLONGAN PERTAMA (P3K)',
-    subtitle: 'FIRST AID BOX MONTHLY INSPECTION FORM',
+    title: 'FIRST AID BOX INSPECTION',
+    subtitle: 'Lembar Pemeriksaan Kelengkapan P3K',
     docNo: 'BMSD/46/FO/HSE/04/25',
     rev: '05',
     effectiveDate: '15 April 2025'
   },
   harness: {
-    title: 'FORM INSPEKSI ALAT UNTUK BEKERJA DIKETINGGIAN',
-    subtitle: 'SAFETY HARNESS & LANYARD MONTHLY INSPECTION FORM',
+    title: 'FULL BODY HARNESS INSPECTION',
+    subtitle: 'Lembar Pemeriksaan Alat Bekerja di Ketinggian',
     docNo: 'BMSD/17/FO/HSE/08/26',
-    rev: '05',
-    effectiveDate: '18 Agustus 2026'
+    rev: '06',
+    effectiveDate: '7 Agustus 2026'
   },
   oxigent: {
-    title: 'INSPEKSI/V&V TABUNG & REGULATOR OKSIGEN MEDIS',
-    subtitle: 'OXYGEN CYLINDER & REGULATOR MONTHLY INSPECTION FORM',
+    title: 'OXYGEN INSPECTION',
+    subtitle: 'Lembar Pemeriksaan Bulanan Alat Pasok Pernafasan Oksigen',
     docNo: 'BMSD/47/FO/HSE/08/21',
     rev: '03',
     effectiveDate: '20 Agustus 2021'
   },
   scba: {
-    title: 'INSPEKSI/V&V SCBA (SELF-CONTAINED BREATHING APPARATUS)',
-    subtitle: 'SELF-CONTAINED BREATHING APPARATUS (SCBA) MONTHLY INSPECTION',
+    title: 'SCBA INSPECTION',
+    subtitle: 'Lembar Pemeriksaan Bulanan Alat Pasok Pernafasan',
     docNo: 'BMSD/43/FO/HSE/06/25',
     rev: '04',
     effectiveDate: '12 Juni 2025'
   },
   spillkit: {
-    title: 'INSPEKSI/V&V PERLENGKAPAN SPILL KIT',
-    subtitle: 'OIL SPILL KIT EQUIPMENT MONTHLY INSPECTION FORM',
+    title: 'SPILL KIT INSPECTION',
+    subtitle: 'Lembar Pemeriksaan Kelengkapan Pencegahan Tumpahan Minyak/Oli/dll',
     docNo: 'BMSD/48/FO/HSE/09/21',
     rev: '03',
     effectiveDate: '05 September 2021'
   },
   stretcher: {
-    title: 'INSPEKSI/V&V TANDU EVAKUASI DARURAT (STRETCHER)',
-    subtitle: 'EMERGENCY STRETCHER MONTHLY INSPECTION FORM',
+    title: 'STRETCHER INSPECTION',
+    subtitle: 'Lembar Pemeriksaan Bulanan Tandu',
     docNo: 'BMSD/45/FO/HSE/06/20',
     rev: '04',
     effectiveDate: '22 Juni 2020'
@@ -126,10 +126,10 @@ export const HARNESS_CHECKLIST_SECTIONS = [
     komponen: 'WEBBING',
     image: '/images/harness/webbing.png',
     items: [
-      'Ada yang terpotong / sobek / terurai',
-      'Terkena panas / percikan api las',
-      'Ada bekas bahan kimia / asam / pelarut',
-      'Terdapat modifikasi yang tidak standar'
+      'Terpotong atau Sobek',
+      'Berubah bentuk / Abrasi karena bergesekan',
+      'Keregangan yang berlebihan',
+      'Rusak karena panas, korosi atau zat kimia'
     ]
   },
   {
@@ -137,10 +137,14 @@ export const HARNESS_CHECKLIST_SECTIONS = [
     komponen: 'SNAP HOOKS & KARABINER',
     image: '/images/harness/snap-hooks.png',
     items: [
-      'Ada bengkok / retak / korosi',
-      'Penguncian tidak bekerja dengan baik',
-      'Kait pengaman (keeper) longgar / rusak',
-      'Karat berlebih'
+      'Distorsi ( berubah bentuk )',
+      'Keretakan',
+      'Beban berlebih',
+      'Safety Lock berfungsi dengan baik',
+      'Kondisi pegas Safety Lock yang melemah',
+      'Safety Lock yang tidak presisi',
+      'Korosi / keropos',
+      'Bebas dari kotoran dan penyumbatan'
     ]
   },
   {
@@ -148,9 +152,11 @@ export const HARNESS_CHECKLIST_SECTIONS = [
     komponen: 'D - RINGS',
     image: '/images/harness/d-rings.png',
     items: [
-      'Bengkok / retak / aus',
-      'Berkarat berlebihan',
-      'Posisi bergeser tidak normal'
+      'D - Ring bergerak baik pada Roller',
+      'Keretakan atau memipih',
+      'Distorsi ( berubah bentuk ) atau aus',
+      'Korosi / keropos',
+      'Beban berlebih'
     ]
   },
   {
@@ -158,9 +164,11 @@ export const HARNESS_CHECKLIST_SECTIONS = [
     komponen: 'BUCKLETS & ADJUSTERS\n(Kancing Sabuk Pengaman)',
     image: '/images/harness/buckles.png',
     items: [
-      'Bengkok / retak / aus',
-      'Mekanisme penguncian aus / longgar',
-      'Bagian kancing hilang'
+      'Distorsi ( berubah bentuk ) atau aus',
+      'Keretakan atau memipih',
+      'Korosi / keropos',
+      'Bengkok',
+      'Open Rollers'
     ]
   },
   {
@@ -168,8 +176,9 @@ export const HARNESS_CHECKLIST_SECTIONS = [
     komponen: 'SEWING\n(Jahitan)',
     image: '/images/harness/sewing.png',
     items: [
-      'Jahitan putus / robek / terlepas',
-      'Benang lapuk / aus'
+      'Putus atau sobek',
+      'Benang melapuk karena panas, karat, jamur',
+      'Perbaikan sendiri / tanpa lisensi'
     ]
   },
   {
@@ -177,9 +186,11 @@ export const HARNESS_CHECKLIST_SECTIONS = [
     komponen: 'ROPE\n(Tali)',
     image: '/images/harness/rope.png',
     items: [
-      'Serat putus / terkikis',
-      'Diameter tali mengecil / gepeng',
-      'Kaku karena zat kimia / panas'
+      'Putus',
+      'Tegangan yang berlebih',
+      'Pelapukan karena zat kimia',
+      'Pelapukan karena panas, karat, sinar matahari',
+      'Kerusakan atau retak pada thimbles'
     ]
   },
   {
@@ -187,9 +198,8 @@ export const HARNESS_CHECKLIST_SECTIONS = [
     komponen: 'ENERGY ABSORBER\n(Peredam Kejut)',
     image: '/images/harness/energy-absorber.png',
     items: [
-      'Telah terbuka / pernah menahan jatuh',
-      'Sobek / basah / lapuk',
-      'Cover pelindung hilang / rusak'
+      'Peredam kejut belum mengalami peregangan',
+      'Perbaikan tanpa lisensi'
     ]
   },
   {
@@ -321,22 +331,36 @@ export function sanitizeCondition(val, isEmpty = false) {
   return String(val);
 }
 
-// ── 3. VEKTOR GRAFIS PRESISI UNTUK PDF ────────────────────────────────
-function drawVectorCheckmark(doc, x, y, size = 2.4, color = [5, 150, 105]) {
+// ── 3. VEKTOR GRAFIS PRESISI UNTUK PDF (Anti-Slop Craftsmanship) ──────
+function drawVectorCheckmark(doc, centerX, centerY, size = 3.2, color = [16, 122, 74]) {
   doc.saveGraphicsState && doc.saveGraphicsState();
   doc.setDrawColor(...color);
-  doc.setLineWidth(size * 0.16);
-  doc.line(x, y + (size * 0.55), x + (size * 0.38), y + (size * 0.95));
-  doc.line(x + (size * 0.38), y + (size * 0.95), x + size, y + (size * 0.1));
+  doc.setLineCap && doc.setLineCap('round');
+  doc.setLineJoin && doc.setLineJoin('round');
+  doc.setLineWidth(0.52);
+
+  const x0 = centerX - (size * 0.42);
+  const y0 = centerY + (size * 0.04);
+  const x1 = centerX - (size * 0.10);
+  const y1 = centerY + (size * 0.38);
+  const x2 = centerX + (size * 0.46);
+  const y2 = centerY - (size * 0.38);
+
+  doc.line(x0, y0, x1, y1);
+  doc.line(x1, y1, x2, y2);
   doc.restoreGraphicsState && doc.restoreGraphicsState();
 }
 
-function drawVectorCross(doc, x, y, size = 2.2, color = [225, 29, 72]) {
+function drawVectorCross(doc, centerX, centerY, size = 2.8, color = [190, 18, 60]) {
   doc.saveGraphicsState && doc.saveGraphicsState();
   doc.setDrawColor(...color);
-  doc.setLineWidth(size * 0.16);
-  doc.line(x, y, x + size, y + size);
-  doc.line(x + size, y, x, y + size);
+  doc.setLineCap && doc.setLineCap('round');
+  doc.setLineJoin && doc.setLineJoin('round');
+  doc.setLineWidth(0.52);
+
+  const arm = size * 0.34;
+  doc.line(centerX - arm, centerY - arm, centerX + arm, centerY + arm);
+  doc.line(centerX + arm, centerY - arm, centerX - arm, centerY + arm);
   doc.restoreGraphicsState && doc.restoreGraphicsState();
 }
 
@@ -742,7 +766,7 @@ export async function exportToPdf(inspectionData, explicitFormKey = null) {
 
   // Rig
   doc.setFont('helvetica', 'bold');
-  doc.text('Rig.', margin + 2.5, subMetaY + 4.7);
+  doc.text('Rig', margin + 2.5, subMetaY + 4.7);
   doc.setTextColor(30, 58, 138); // Navy
   doc.text(`:  ${rigNo}`, margin + 14, subMetaY + 4.7);
   doc.setTextColor(20, 20, 20);
@@ -763,56 +787,69 @@ export async function exportToPdf(inspectionData, explicitFormKey = null) {
   doc.setFont('helvetica', 'bold');
   doc.text('Status Rig', margin + (metaColWidth * 3) + 2.5, subMetaY + 4.7);
   doc.setFont('helvetica', 'normal');
-  doc.text(`:  ${statusRig || 'Operating'}`, margin + (metaColWidth * 3) + 20, subMetaY + 4.7);
+  const displayStatusRig = (!statusRig || statusRig.trim().toLowerCase() === 'op' || statusRig.trim().toLowerCase() === 'operating')
+    ? 'Operating'
+    : statusRig;
+  doc.text(`:  ${displayStatusRig}`, margin + (metaColWidth * 3) + 20, subMetaY + 4.7);
 
   /* ─────────────────────────────────────────────────────────────────────────────
-     LEGEND BOX KETERANGAN KONDISI
+     LEGEND BOX KETERANGAN KONDISI (Responsive & Anti-Overflow Portrait / Landscape)
   ───────────────────────────────────────────────────────────────────────────── */
   const legendY = subMetaY + subMetaHeight;
   const legendHeight = 6.2;
+  doc.setDrawColor(40, 40, 40);
+  doc.setLineWidth(0.25);
   doc.rect(margin, legendY, contentWidth, legendHeight);
   doc.setFillColor(245, 245, 245);
   doc.rect(margin, legendY, contentWidth, legendHeight, 'F');
 
-  doc.setFontSize(7);
+  const isPortrait = contentWidth < 220;
+  const legendLabelWidth = 22;
+
+  doc.setFontSize(6.8);
   doc.setFont('helvetica', 'bold');
   doc.setTextColor(30, 41, 59);
-  doc.text('Keterangan :', margin + 3, legendY + 4.2);
+  doc.text('Keterangan :', margin + 2.5, legendY + 4.1);
+
+  // Hitung pembagian lebar 3 pill secara dinamis agar pas dan TIDAK PERNAH terpotong
+  const availPillWidth = contentWidth - legendLabelWidth - 4;
+  const pillGap = 2.5;
+  const singlePillW = Math.floor((availPillWidth - (pillGap * 2)) / 3);
 
   // Pill 1: Hijau / Kondisi Baik
-  const pill1X = margin + 22;
-  const pill1W = 68;
+  const pill1X = margin + legendLabelWidth;
   doc.setFillColor(209, 250, 229);
   doc.setDrawColor(52, 211, 153);
-  doc.roundedRect(pill1X, legendY + 1.1, pill1W, 4.0, 0.8, 0.8, 'FD');
-  drawVectorCheckmark(doc, pill1X + 2.5, legendY + 1.9, 2.3, [5, 150, 105]);
+  doc.roundedRect(pill1X, legendY + 1.1, singlePillW, 4.0, 0.6, 0.6, 'FD');
+  drawVectorCheckmark(doc, pill1X + 3.2, legendY + 3.1, 2.4, [16, 122, 74]);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6.2);
+  doc.setFontSize(isPortrait ? 5.1 : 6.0);
   doc.setTextColor(6, 95, 70);
-  doc.text('=  Kondisi baik dan sesuai kontrak', pill1X + 6.2, legendY + 4.0);
+  const pill1Text = isPortrait ? '=  Kondisi baik & sesuai kontrak' : '=  Kondisi baik dan sesuai kontrak';
+  doc.text(pill1Text, pill1X + 5.8, legendY + 3.9);
 
   // Pill 2: Merah / Kondisi Perlu Ganti
-  const pill2X = pill1X + pill1W + 4;
-  const pill2W = 74;
+  const pill2X = pill1X + singlePillW + pillGap;
   doc.setFillColor(254, 226, 226);
   doc.setDrawColor(248, 113, 113);
-  doc.roundedRect(pill2X, legendY + 1.1, pill2W, 4.0, 0.8, 0.8, 'FD');
-  drawVectorCross(doc, pill2X + 2.5, legendY + 2.0, 2.0, [225, 29, 72]);
+  doc.roundedRect(pill2X, legendY + 1.1, singlePillW, 4.0, 0.6, 0.6, 'FD');
+  drawVectorCross(doc, pill2X + 3.2, legendY + 3.1, 2.2, [190, 18, 60]);
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6.2);
+  doc.setFontSize(isPortrait ? 5.1 : 6.0);
   doc.setTextColor(159, 18, 57);
-  doc.text('=  Tidak ada / kondisi perlu penggantian', pill2X + 6.2, legendY + 4.0);
+  const pill2Text = isPortrait ? '=  Tidak ada / perlu ganti' : '=  Tidak ada / kondisi perlu penggantian';
+  doc.text(pill2Text, pill2X + 5.6, legendY + 3.9);
 
   // Pill 3: N/A
-  const pill3X = pill2X + pill2W + 4;
-  const pill3W = contentWidth - (pill3X - margin) - 2;
+  const pill3X = pill2X + singlePillW + pillGap;
   doc.setFillColor(226, 232, 240);
   doc.setDrawColor(148, 163, 184);
-  doc.roundedRect(pill3X, legendY + 1.1, pill3W, 4.0, 0.8, 0.8, 'FD');
+  doc.roundedRect(pill3X, legendY + 1.1, singlePillW, 4.0, 0.6, 0.6, 'FD');
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6.2);
+  doc.setFontSize(isPortrait ? 5.1 : 6.0);
   doc.setTextColor(51, 65, 85);
-  doc.text('N/A  =  Tidak tersedia / tidak ada dalam kontrak', pill3X + 3, legendY + 4.0);
+  const pill3Text = isPortrait ? 'N/A  =  Tidak ada dlm kontrak' : 'N/A  =  Tidak tersedia / tidak ada dalam kontrak';
+  doc.text(pill3Text, pill3X + 2.8, legendY + 3.9);
 
   /* ─────────────────────────────────────────────────────────────────────────────
      TABEL DATA INSPEKSI DENGAN VALIDASI KETAT ANTI-CENTANG HANTU
@@ -853,31 +890,31 @@ export async function exportToPdf(inspectionData, explicitFormKey = null) {
         { content: 'KETERANGAN', rowSpan: 3, styles: { valign: 'middle', halign: 'center' } }
       ],
       [
-        { content: 'Topi keselamatan', colSpan: 2, styles: { halign: 'center' } },
-        { content: 'Tali Dagu', rowSpan: 2, styles: { valign: 'middle', halign: 'center' } },
-        { content: 'Kacamata Keselamatan', colSpan: 3, styles: { halign: 'center' } },
-        { content: 'Sumbat telinga', rowSpan: 2, styles: { valign: 'middle', halign: 'center' } },
-        { content: 'Rompi', rowSpan: 2, styles: { valign: 'middle', halign: 'center' } },
-        { content: 'Sepatu keselamatan', colSpan: 2, styles: { halign: 'center' } },
-        { content: 'Seragam', rowSpan: 2, styles: { valign: 'middle', halign: 'center' } },
-        { content: 'Sarung Tangan', colSpan: 4, styles: { halign: 'center' } },
-        { content: 'Masker', colSpan: 2, styles: { halign: 'center' } },
-        { content: 'Jas Hujan', rowSpan: 2, styles: { valign: 'middle', halign: 'center' } }
+        { content: 'Topi Keselamatan', colSpan: 2, styles: { halign: 'center', fontSize: 5.4 } },
+        { content: 'Tali Dagu', rowSpan: 2, styles: { valign: 'middle', halign: 'center', fontSize: 5.2 } },
+        { content: 'Kacamata Keselamatan', colSpan: 3, styles: { halign: 'center', fontSize: 5.4 } },
+        { content: 'Sumbat\nTelinga', rowSpan: 2, styles: { valign: 'middle', halign: 'center', fontSize: 5.0 } },
+        { content: 'Rompi', rowSpan: 2, styles: { valign: 'middle', halign: 'center', fontSize: 5.2 } },
+        { content: 'Sepatu Keselamatan', colSpan: 2, styles: { halign: 'center', fontSize: 5.4 } },
+        { content: 'Seragam', rowSpan: 2, styles: { valign: 'middle', halign: 'center', fontSize: 5.2 } },
+        { content: 'Sarung Tangan', colSpan: 4, styles: { halign: 'center', fontSize: 5.4 } },
+        { content: 'Masker', colSpan: 2, styles: { halign: 'center', fontSize: 5.4 } },
+        { content: 'Jas Hujan', rowSpan: 2, styles: { valign: 'middle', halign: 'center', fontSize: 5.2 } }
       ],
       [
-        { content: 'Topguard', styles: { halign: 'center' } },
-        { content: 'V-Guard', styles: { halign: 'center' } },
-        { content: 'Standar', styles: { halign: 'center' } },
-        { content: 'Google', styles: { halign: 'center' } },
-        { content: 'Resep', styles: { halign: 'center' } },
-        { content: 'Rubber', styles: { halign: 'center' } },
-        { content: 'Standar', styles: { halign: 'center' } },
-        { content: 'Cotton', styles: { halign: 'center' } },
-        { content: 'HDHG', styles: { halign: 'center' } },
-        { content: 'Rubber', styles: { halign: 'center' } },
-        { content: 'High V', styles: { halign: 'center' } },
-        { content: 'HEPA', styles: { halign: 'center' } },
-        { content: 'Organik', styles: { halign: 'center' } }
+        { content: 'Top Guard', styles: { halign: 'center', fontSize: 5.2 } },
+        { content: 'V-Guard', styles: { halign: 'center', fontSize: 5.2 } },
+        { content: 'Standar', styles: { halign: 'center', fontSize: 5.2 } },
+        { content: 'Goggle', styles: { halign: 'center', fontSize: 5.2 } },
+        { content: 'Resep', styles: { halign: 'center', fontSize: 5.2 } },
+        { content: 'Rubber', styles: { halign: 'center', fontSize: 5.2 } },
+        { content: 'Standar', styles: { halign: 'center', fontSize: 5.2 } },
+        { content: 'Cotton', styles: { halign: 'center', fontSize: 5.2 } },
+        { content: 'HDHG', styles: { halign: 'center', fontSize: 5.2 } },
+        { content: 'Rubber', styles: { halign: 'center', fontSize: 5.2 } },
+        { content: 'High Voltage', styles: { halign: 'center', fontSize: 4.8 } },
+        { content: 'HEPA', styles: { halign: 'center', fontSize: 5.2 } },
+        { content: 'Organik', styles: { halign: 'center', fontSize: 5.2 } }
       ]
     ];
 
@@ -902,37 +939,28 @@ export async function exportToPdf(inspectionData, explicitFormKey = null) {
       0: { cellWidth: 7, halign: 'center' },
       1: { cellWidth: 32, halign: 'left' },
       2: { cellWidth: 22, halign: 'left' },
-      ...Array(18).fill(null).reduce((acc, _, i) => ({ ...acc, [i + 3]: { cellWidth: 9.6, halign: 'center' } }), {}),
-      21: { cellWidth: 46.6, halign: 'left' }
+      ...Array(18).fill(null).reduce((acc, _, i) => ({ ...acc, [i + 3]: { cellWidth: 10, halign: 'center' } }), {}),
+      21: { cellWidth: 40, halign: 'left' }
     };
   } else if (formKey.startsWith('apar')) {
     tableHead = [
       [
-        { content: 'NO', rowSpan: 3, styles: { valign: 'middle', halign: 'center' } },
-        { content: 'TYPE / SERIAL NO', rowSpan: 3, styles: { valign: 'middle', halign: 'center' } },
-        { content: 'TAHUN', rowSpan: 3, styles: { valign: 'middle', halign: 'center' } },
-        { content: 'PENEMPATAN', rowSpan: 3, styles: { valign: 'middle', halign: 'center' } },
-        { content: 'CONDITION (Inspeksi Bulanan)', colSpan: 7, styles: { halign: 'center' } },
-        { content: 'BERAT', rowSpan: 3, styles: { valign: 'middle', halign: 'center' } },
-        { content: 'REMARKS', rowSpan: 3, styles: { valign: 'middle', halign: 'center' } }
+        { content: 'NO', rowSpan: 2, styles: { valign: 'middle', halign: 'center' } },
+        { content: 'TYPE / SERIAL NO', rowSpan: 2, styles: { valign: 'middle', halign: 'center' } },
+        { content: 'TAHUN', rowSpan: 2, styles: { valign: 'middle', halign: 'center' } },
+        { content: 'PENEMPATAN', rowSpan: 2, styles: { valign: 'middle', halign: 'center' } },
+        { content: 'CONDITION (Inspeksi Bulanan)', colSpan: 7, styles: { halign: 'center', valign: 'middle' } },
+        { content: 'BERAT', rowSpan: 2, styles: { valign: 'middle', halign: 'center' } },
+        { content: 'REMARKS', rowSpan: 2, styles: { valign: 'middle', halign: 'center' } }
       ],
       [
-        { content: 'HANDLE', styles: { halign: 'center' } },
-        { content: 'HOSE', styles: { halign: 'center' } },
-        { content: 'NOZLE', styles: { halign: 'center' } },
-        { content: 'PENGAMAN', styles: { halign: 'center' } },
-        { content: 'PIN', styles: { halign: 'center' } },
-        { content: 'PRESSURE', styles: { halign: 'center' } },
-        { content: 'TABUNG', styles: { halign: 'center' } }
-      ],
-      [
-        { content: 'V / X', styles: { halign: 'center' } },
-        { content: 'V / X', styles: { halign: 'center' } },
-        { content: 'V / X', styles: { halign: 'center' } },
-        { content: 'V / X', styles: { halign: 'center' } },
-        { content: 'V / X', styles: { halign: 'center' } },
-        { content: 'V / X', styles: { halign: 'center' } },
-        { content: 'V / X', styles: { halign: 'center' } }
+        { content: 'HANDLE', styles: { halign: 'center', valign: 'middle', fontSize: 6.2 } },
+        { content: 'HOSE', styles: { halign: 'center', valign: 'middle', fontSize: 6.2 } },
+        { content: 'NOZLE', styles: { halign: 'center', valign: 'middle', fontSize: 6.2 } },
+        { content: 'PENGAMAN TABUNG', styles: { halign: 'center', valign: 'middle', fontSize: 5.6 } },
+        { content: 'PIN HANDLE', styles: { halign: 'center', valign: 'middle', fontSize: 5.8 } },
+        { content: 'PRESSURE GAUGE', styles: { halign: 'center', valign: 'middle', fontSize: 5.6 } },
+        { content: 'TABUNG', styles: { halign: 'center', valign: 'middle', fontSize: 6.2 } }
       ]
     ];
 
@@ -1091,8 +1119,8 @@ export async function exportToPdf(inspectionData, explicitFormKey = null) {
         { content: 'HOSE', colSpan: 2, styles: { halign: 'center' } },
         { content: 'CERTIFICATE', colSpan: 2, styles: { halign: 'center' } },
         { content: 'RUBBER MASKER & TAIL', colSpan: 2, styles: { halign: 'center' } },
-        { content: 'VALVE & connection', colSpan: 2, styles: { halign: 'center' } },
-        { content: 'WISTLE', colSpan: 2, styles: { halign: 'center' } },
+        { content: 'VALVE & CONNECTION', colSpan: 2, styles: { halign: 'center' } },
+        { content: 'WHISTLE', colSpan: 2, styles: { halign: 'center' } },
         { content: 'TABUNG', colSpan: 2, styles: { halign: 'center' } }
       ],
       [
@@ -1335,7 +1363,7 @@ export async function exportToPdf(inspectionData, explicitFormKey = null) {
         }))
       ],
       activeUnits.map(() => ({
-        content: 'KONDISI (V/X)',
+        content: 'KONDISI (OK / BAD)',
         styles: { halign: 'center', fontSize: 5.8 }
       }))
     ];
@@ -1453,9 +1481,9 @@ export async function exportToPdf(inspectionData, explicitFormKey = null) {
         }
 
         const raw = String(data.cell.raw || '').trim();
-        if (raw === 'V' || raw === 'v' || raw === '✓') {
+        if (raw === 'V' || raw === 'v' || raw === '✓' || raw === 'Good' || raw === 'OK' || raw === 'Baik') {
           data.cell.text = []; // kosongkan teks untuk digambar vektor
-        } else if (raw === 'X' || raw === 'x' || raw === '✕' || raw === '✗') {
+        } else if (raw === 'X' || raw === 'x' || raw === '✕' || raw === '✗' || raw === 'Bad' || raw === 'BAD' || raw === 'Rusak') {
           data.cell.text = []; // kosongkan teks untuk digambar vektor
         } else if (raw === 'N/A' || raw === 'na') {
           data.cell.text = ['N/A'];
@@ -1517,41 +1545,42 @@ export async function exportToPdf(inspectionData, explicitFormKey = null) {
         }
 
         const raw = String(data.cell.raw || '').trim();
-        if (raw === 'V' || raw === 'v' || raw === '✓') {
-          const cx = data.cell.x + (data.cell.width / 2) - 1.2;
-          const cy = data.cell.y + (data.cell.height / 2) - 1.3;
-          drawVectorCheckmark(doc, cx, cy, 2.4, [5, 150, 105]);
-        } else if (raw === 'X' || raw === 'x' || raw === '✕' || raw === '✗') {
-          const cx = data.cell.x + (data.cell.width / 2) - 1.1;
-          const cy = data.cell.y + (data.cell.height / 2) - 1.1;
-          drawVectorCross(doc, cx, cy, 2.2, [225, 29, 72]);
+        const cx = data.cell.x + (data.cell.width / 2);
+        const cy = data.cell.y + (data.cell.height / 2);
+
+        if (raw === 'V' || raw === 'v' || raw === '✓' || raw === 'Good' || raw === 'OK' || raw === 'Baik') {
+          drawVectorCheckmark(doc, cx, cy, 3.2, [16, 122, 74]);
+        } else if (raw === 'X' || raw === 'x' || raw === '✕' || raw === '✗' || raw === 'Bad' || raw === 'BAD' || raw === 'Rusak') {
+          drawVectorCross(doc, cx, cy, 2.8, [190, 18, 60]);
         }
       }
     }
   });
 
   /* ─────────────────────────────────────────────────────────────────────────────
-     REKOMENDASI & TANDA TANGAN DIGITAL
+     REKOMENDASI & TANDA TANGAN (Resmi Sesuai Format Form Fisik Besmindo)
   ───────────────────────────────────────────────────────────────────────────── */
   let finalY = doc.lastAutoTable ? doc.lastAutoTable.finalY + 3 : tableStartY + 50;
 
+  const sigBoxHeight = 26;
+  const recHeaderHeight = 4.5;
+  const recBodyHeight = 9.5;
+  const recTotalHeight = recHeaderHeight + recBodyHeight;
+  const neededHeight = recTotalHeight + sigBoxHeight + 5;
+
   // Cek apakah muat di halaman yang sama, jika tidak buat halaman baru
-  if (finalY + 46 > pageHeight - margin) {
+  if (finalY + neededHeight > pageHeight - margin) {
     doc.addPage();
     finalY = margin + 4;
   }
 
-  // Box Rekomendasi
+  // 1. Box Rekomendasi
   const recY = finalY;
-  const recHeaderHeight = 4.5;
-  const recBodyHeight = 10;
-  const recTotalHeight = recHeaderHeight + recBodyHeight;
-
   doc.setDrawColor(40, 40, 40);
-  doc.setLineWidth(0.2);
+  doc.setLineWidth(0.25);
   doc.rect(margin, recY, contentWidth, recTotalHeight);
 
-  doc.setFillColor(240, 240, 240);
+  doc.setFillColor(245, 245, 245);
   doc.rect(margin, recY, contentWidth, recHeaderHeight, 'F');
   doc.line(margin, recY + recHeaderHeight, margin + contentWidth, recY + recHeaderHeight);
 
@@ -1566,123 +1595,103 @@ export async function exportToPdf(inspectionData, explicitFormKey = null) {
   const recText = rekomendasi || 'Seluruh peralatan keselamatan kerja yang diperiksa dalam kondisi baik dan memenuhi standar keselamatan kerja.';
   doc.text(recText, margin + 3, recY + recHeaderHeight + 4, { maxWidth: contentWidth - 6 });
 
-  // Section Tanda Tangan Digital
+  // 2. Official 2-Column Signature Block (No Slop, 100% Sesuai Format Asli)
   const isHarness = formKey === 'harness';
-  const sigSectionY = recY + recTotalHeight + 3;
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7.5);
-  doc.setTextColor(20, 20, 20);
-  doc.text('Tanda Tangan Digital Pemeriksaan (Digital Signatures)', margin, sigSectionY);
+  const sigBoxY = recY + recTotalHeight + 2;
+  const colWidth = contentWidth / 2;
+  const leftColCenter = margin + (colWidth / 2);
+  const rightColCenter = margin + colWidth + (colWidth / 2);
 
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(6);
-  doc.setTextColor(100, 116, 139);
-  const sigSubtitle = isHarness
-    ? 'Wajib ditandatangani oleh HFO (HES Field Officer) dan Derickman.'
-    : 'Wajib ditandatangani oleh HFO (HES Field Officer) dan Toolpusher.';
-  doc.text(sigSubtitle, margin, sigSectionY + 3.5);
-
-  const sigCardsY = sigSectionY + 5;
-  const cardGap = 8;
-  const cardWidth = (contentWidth - cardGap) / 2;
-  const cardHeight = 26;
+  // Outer border & center dividing line
+  doc.setDrawColor(40, 40, 40);
+  doc.setLineWidth(0.25);
+  doc.rect(margin, sigBoxY, contentWidth, sigBoxHeight);
+  doc.line(margin + colWidth, sigBoxY, margin + colWidth, sigBoxY + sigBoxHeight);
 
   const hfoSig = signatures.hfo || signatures.wfo || {};
   const toolpushSig = signatures.toolpush || {};
   const derickmanSig = signatures.derickman || signatures.toolpush || signatures.user || {};
+  const rightSig = isHarness ? derickmanSig : toolpushSig;
 
-  // Card 1: HFO (Kiri)
-  doc.setDrawColor(16, 185, 129); // emerald
-  doc.setLineWidth(0.3);
-  doc.roundedRect(margin, sigCardsY, cardWidth, cardHeight, 1.2, 1.2, 'S');
-
+  // ── KOLOM KIRI: Inspected by / Diperiksa oleh ──
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7);
+  doc.setFontSize(7.2);
   doc.setTextColor(20, 20, 20);
-  doc.text('HFO (HES Field Officer)', margin + 3, sigCardsY + 4);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(5.5);
-  doc.setTextColor(100, 116, 139);
-  doc.text('Safety Officer / Pengawas HSE', margin + 3, sigCardsY + 7);
-
-  doc.setFillColor(209, 250, 229);
-  doc.roundedRect(margin + cardWidth - 25, sigCardsY + 2, 22, 3.8, 0.8, 0.8, 'F');
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(5.2);
-  doc.setTextColor(6, 95, 70);
-  doc.text(hfoSig.image ? 'Terverifikasi Digital' : 'Menunggu TTD', margin + cardWidth - 24, sigCardsY + 4.7);
+  const leftTitle = 'Inspected by / Diperiksa oleh';
+  doc.text(leftTitle, leftColCenter, sigBoxY + 4.8, { align: 'center' });
+  const leftTitleW = doc.getTextWidth(leftTitle);
+  doc.setDrawColor(40, 40, 40);
+  doc.setLineWidth(0.2);
+  doc.line(leftColCenter - (leftTitleW / 2), sigBoxY + 5.5, leftColCenter + (leftTitleW / 2), sigBoxY + 5.5);
 
   if (hfoSig.image) {
     try {
-      doc.addImage(hfoSig.image, 'PNG', margin + (cardWidth / 2) - 15, sigCardsY + 7.5, 30, 10.5);
-    } catch {
-      doc.text('[ Signature Image ]', margin + (cardWidth / 2), sigCardsY + 13, { align: 'center' });
+      doc.addImage(hfoSig.image, 'PNG', leftColCenter - 16, sigBoxY + 6.5, 32, 10.5);
+    } catch (e) {
+      console.warn('Error rendering HFO signature:', e);
     }
   }
 
-  doc.setDrawColor(203, 213, 225);
-  doc.line(margin + 18, sigCardsY + 19, margin + cardWidth - 18, sigCardsY + 19);
+  // Garis tanda tangan
+  doc.setDrawColor(180, 180, 180);
+  doc.setLineWidth(0.2);
+  doc.line(leftColCenter - 24, sigBoxY + 18.5, leftColCenter + 24, sigBoxY + 18.5);
 
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6.5);
-  doc.setTextColor(20, 20, 20);
-  const hfoNameText = hfoSig.name || hfoName || 'HES Field Officer';
-  doc.text(hfoNameText, margin + (cardWidth / 2), sigCardsY + 22.2, { align: 'center' });
+  // Nama tercetak
+  const hfoNameText = hfoSig.name || hfoName || '';
+  if (hfoNameText) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.8);
+    doc.setTextColor(20, 20, 20);
+    doc.text(hfoNameText, leftColCenter, sigBoxY + 21.2, { align: 'center' });
+  }
 
+  // Jabatan / Subtitle Bawah
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(5);
-  doc.setTextColor(100, 116, 139);
-  doc.text(hfoSig.date ? `Tanggal: ${hfoSig.date}` : `Tanggal: ${formattedDate}`, margin + (cardWidth / 2), sigCardsY + 24.8, { align: 'center' });
+  doc.setFontSize(6.2);
+  doc.setTextColor(40, 40, 40);
+  doc.text('HES Field Officer', leftColCenter, sigBoxY + 24.5, { align: 'center' });
 
-  // Card 2: DERICKMAN (Khusus Harness) / TOOLPUSHER (Kanan)
-  const rightCardX = margin + cardWidth + cardGap;
-  doc.setDrawColor(245, 158, 11); // amber
-  doc.roundedRect(rightCardX, sigCardsY, cardWidth, cardHeight, 1.2, 1.2, 'S');
-
+  // ── KOLOM KANAN: Acknowledged by / Diketahui Oleh ──
   doc.setFont('helvetica', 'bold');
-  doc.setFontSize(7);
+  doc.setFontSize(7.2);
   doc.setTextColor(20, 20, 20);
-  const rightCardTitle = isHarness ? 'DERICKMAN' : 'TOOLPUSHER (Tool Pusher)';
-  doc.text(rightCardTitle, rightCardX + 3, sigCardsY + 4);
-
-  doc.setFont('helvetica', 'normal');
-  doc.setFontSize(5.5);
-  doc.setTextColor(100, 116, 139);
-  const rightCardSub = isHarness ? 'Pekerja Ketinggian / Derickman' : 'Pimpinan Rig / Supervisor';
-  doc.text(rightCardSub, rightCardX + 3, sigCardsY + 7);
-
-  const rightSig = isHarness ? derickmanSig : toolpushSig;
-
-  doc.setFillColor(254, 243, 199);
-  doc.roundedRect(rightCardX + cardWidth - 25, sigCardsY + 2, 22, 3.8, 0.8, 0.8, 'F');
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(5.2);
-  doc.setTextColor(146, 64, 14);
-  doc.text(rightSig.image ? 'Disetujui Digital' : 'Menunggu TTD', rightCardX + cardWidth - 24, sigCardsY + 4.7);
+  const rightTitle = 'Acknowledged by / Diketahui Oleh';
+  doc.text(rightTitle, rightColCenter, sigBoxY + 4.8, { align: 'center' });
+  const rightTitleW = doc.getTextWidth(rightTitle);
+  doc.setDrawColor(40, 40, 40);
+  doc.setLineWidth(0.2);
+  doc.line(rightColCenter - (rightTitleW / 2), sigBoxY + 5.5, rightColCenter + (rightTitleW / 2), sigBoxY + 5.5);
 
   if (rightSig.image) {
     try {
-      doc.addImage(rightSig.image, 'PNG', rightCardX + (cardWidth / 2) - 15, sigCardsY + 7.5, 30, 10.5);
-    } catch {
-      doc.text('[ Signature Image ]', rightCardX + (cardWidth / 2), sigCardsY + 13, { align: 'center' });
+      doc.addImage(rightSig.image, 'PNG', rightColCenter - 16, sigBoxY + 6.5, 32, 10.5);
+    } catch (e) {
+      console.warn('Error rendering right signature:', e);
     }
   }
 
-  doc.setDrawColor(203, 213, 225);
-  doc.line(rightCardX + 18, sigCardsY + 19, rightCardX + cardWidth - 18, sigCardsY + 19);
+  // Garis tanda tangan
+  doc.setDrawColor(180, 180, 180);
+  doc.setLineWidth(0.2);
+  doc.line(rightColCenter - 24, sigBoxY + 18.5, rightColCenter + 24, sigBoxY + 18.5);
 
-  doc.setFont('helvetica', 'bold');
-  doc.setFontSize(6.5);
-  doc.setTextColor(20, 20, 20);
+  // Nama tercetak
   const defaultRightName = isHarness ? 'Derickman' : 'Tool Pusher';
   const rightNameText = rightSig.name || (isHarness ? (norm.derrickmanName || defaultRightName) : (toolPusherName || defaultRightName)) || defaultRightName;
-  doc.text(rightNameText, rightCardX + (cardWidth / 2), sigCardsY + 22.2, { align: 'center' });
+  if (rightNameText) {
+    doc.setFont('helvetica', 'bold');
+    doc.setFontSize(6.8);
+    doc.setTextColor(20, 20, 20);
+    doc.text(rightNameText, rightColCenter, sigBoxY + 21.2, { align: 'center' });
+  }
 
+  // Jabatan / Subtitle Bawah (Derickman khusus Harness, Tool Pusher untuk lainnya)
+  const rightRoleSub = isHarness ? 'Derickman' : 'Tool Pusher';
   doc.setFont('helvetica', 'normal');
-  doc.setFontSize(5);
-  doc.setTextColor(100, 116, 139);
-  doc.text(rightSig.date ? `Tanggal: ${rightSig.date}` : `Tanggal: ${formattedDate}`, rightCardX + (cardWidth / 2), sigCardsY + 24.8, { align: 'center' });
+  doc.setFontSize(6.2);
+  doc.setTextColor(40, 40, 40);
+  doc.text(rightRoleSub, rightColCenter, sigBoxY + 24.5, { align: 'center' });
 
   /* ─────────────────────────────────────────────────────────────────────────────
      FOOTER RUNNING PADA SEMUA HALAMAN
@@ -1775,9 +1784,9 @@ export async function exportToExcel(inspectionData, explicitFormKey = null) {
   ws.addRow(['INFORMASI INSPEKSI']);
   ws.addRow(['Rig No:', rigNo, 'Tanggal:', formatDateDisplay(tanggal)]);
   ws.addRow(['Lokasi:', lokasi || 'Lokasi Rig', 'Status Rig:', statusRig || 'Operating']);
-  const hfoLabel = 'HFO (HES Officer):';
+  const hfoLabel = 'Inspected by (HES Field Officer):';
   const hfoVal = signatures?.hfo?.name || signatures?.wfo?.name || hfoName || '-';
-  const rightLabel = formKey === 'harness' ? 'Derickman:' : 'Tool Pusher:';
+  const rightLabel = formKey === 'harness' ? 'Acknowledged by (Derickman):' : 'Acknowledged by (Tool Pusher):';
   const rightVal = formKey === 'harness'
     ? (signatures?.derickman?.name || signatures?.toolpush?.name || derrickmanName || '-')
     : (signatures?.toolpush?.name || toolPusherName || '-');
@@ -1787,7 +1796,7 @@ export async function exportToExcel(inspectionData, explicitFormKey = null) {
   ws.getCell('A6').font = { bold: true, size: 10, color: { argb: 'FF1E293B' } };
 
   // ── Keterangan Simbol ──
-  ws.addRow(['KETERANGAN SIMBOL: [V] = Kondisi Baik  |  [X] = Perlu Penggantian  |  [N/A] = Tidak Ada dalam Kontrak']);
+  ws.addRow(['KETERANGAN SIMBOL: [✓] = Kondisi Baik  |  [✗] = Perlu Penggantian  |  [N/A] = Tidak Ada dalam Kontrak']);
   ws.getCell(`A11`).font = { italic: true, size: 8.5, color: { argb: 'FF64748B' } };
   ws.addRow([]);
 
@@ -1800,12 +1809,12 @@ export async function exportToExcel(inspectionData, explicitFormKey = null) {
     headers = [
       'No', 'Nama Karyawan', 'Jabatan',
       'Top Guard', 'V-Guard', 'Tali Dagu',
-      'Kacamata Standar', 'Safety Google', 'Kacamata Resep',
+      'Kacamata Standar', 'Goggle', 'Kacamata Resep',
       'Sumbat Telinga', 'Rompi',
       'Sepatu Rubber', 'Sepatu Standar',
-      'Coverall',
-      'Sarung Tangan Cotton', 'Sarung Tangan HDHG', 'Rubber Hand Glove', 'High Voltage Glove',
-      'HEPA Mask', 'Masker Organik',
+      'Seragam',
+      'Sarung Tangan Cotton', 'Sarung Tangan HDHG', 'Rubber', 'High Voltage',
+      'HEPA', 'Organik',
       'Jas Hujan',
       'Keterangan'
     ];
@@ -2106,13 +2115,13 @@ export async function exportToExcel(inspectionData, explicitFormKey = null) {
 
   const hfoSigObj = signatures?.hfo || signatures?.wfo || {};
   const rightSigObj = formKey === 'harness' ? (signatures?.derickman || signatures?.toolpush || {}) : (signatures?.toolpush || {});
-  const rightTitle = formKey === 'harness' ? 'DERICKMAN:' : 'TOOLPUSHER:';
+  const rightTitle = formKey === 'harness' ? 'ACKNOWLEDGED BY (DERICKMAN):' : 'ACKNOWLEDGED BY (TOOL PUSHER):';
   const rightNameStr = formKey === 'harness'
     ? (rightSigObj.name || derrickmanName || 'Derickman')
     : (rightSigObj.name || toolPusherName || 'Tool Pusher');
 
   ws.addRow([
-    'HFO (HES Field Officer):',
+    'INSPECTED BY (HES FIELD OFFICER):',
     hfoSigObj.name || hfoName || 'HES Officer',
     'Status Verifikasi:',
     hfoSigObj.image ? 'Terverifikasi Digital' : 'Belum Ditandatangani',

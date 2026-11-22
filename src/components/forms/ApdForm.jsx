@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+﻿import React, { useState, useEffect } from 'react';
 import { ArrowLeft, Save, CheckCircle, AlertCircle, RefreshCw, Plus, Trash2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useInspectionForm } from '../../hooks/useInspectionForm';
@@ -6,26 +6,26 @@ import { generateApdPDF, generateApdExcel } from '../../utils/exportUtils';
 import FormActionHeader from './FormActionHeader';
 import FormSubmitFooter from './FormSubmitFooter';
 import DigitalSignatureSection from './DigitalSignatureSection';
-import AdminApprovalPanel from './AdminApprovalPanel';
+import { isApdRowDamaged } from '../../utils/formValidationUtils';
 
 const APD_COLUMNS = [
-  { key: 'topi_topguard', label: 'Top Guard', group: 'Topi keselamatan' },
-  { key: 'topi_vguard', label: 'V-Guard', group: 'Topi keselamatan' },
+  { key: 'topi_topguard', label: 'Top Guard', group: 'Topi Keselamatan' },
+  { key: 'topi_vguard', label: 'V-Guard', group: 'Topi Keselamatan' },
   { key: 'tali_dagu', label: 'Tali Dagu', group: 'Tali Dagu' },
-  { key: 'kacamata_standar', label: 'Standar', group: 'kaca Mata Keselamatan' },
-  { key: 'kacamata_google', label: 'Safety Google', group: 'kaca Mata Keselamatan' },
-  { key: 'kacamata_resep', label: 'Resep', group: 'kaca Mata Keselamatan' },
-  { key: 'sumbat_telinga', label: 'Sumbat telinga', group: 'Sumbat telinga' },
+  { key: 'kacamata_standar', label: 'Standar', group: 'Kacamata Keselamatan' },
+  { key: 'kacamata_google', label: 'Goggle', group: 'Kacamata Keselamatan' },
+  { key: 'kacamata_resep', label: 'Resep', group: 'Kacamata Keselamatan' },
+  { key: 'sumbat_telinga', label: 'Sumbat Telinga', group: 'Sumbat Telinga' },
   { key: 'rompi', label: 'Rompi', group: 'Rompi' },
-  { key: 'sepatu_rubber', label: 'Rubber', group: 'Sepatu keselamatan' },
-  { key: 'sepatu_standar', label: 'Standar', group: 'Sepatu keselamatan' },
-  { key: 'coverall', label: 'Seragam / Cover all', group: 'Seragam / Cover all' },
-  { key: 'sarung_cotton', label: 'Cotton', group: 'Sarung tangan' },
-  { key: 'sarung_hdhg', label: 'HDHG', group: 'Sarung tangan' },
-  { key: 'sarung_rubber', label: 'Rubber Hand Glove', group: 'Sarung tangan' },
-  { key: 'sarung_highvoltage', label: 'Hight Voltage', group: 'Sarung tangan' },
-  { key: 'masker_hepa', label: 'HEPA Mask', group: 'Masker' },
-  { key: 'masker_organik', label: 'Masker Organik', group: 'Masker' },
+  { key: 'sepatu_rubber', label: 'Rubber', group: 'Sepatu Keselamatan' },
+  { key: 'sepatu_standar', label: 'Standar', group: 'Sepatu Keselamatan' },
+  { key: 'coverall', label: 'Seragam', group: 'Seragam' },
+  { key: 'sarung_cotton', label: 'Cotton', group: 'Sarung Tangan' },
+  { key: 'sarung_hdhg', label: 'HDHG', group: 'Sarung Tangan' },
+  { key: 'sarung_rubber', label: 'Rubber', group: 'Sarung Tangan' },
+  { key: 'sarung_highvoltage', label: 'High Voltage', group: 'Sarung Tangan' },
+  { key: 'masker_hepa', label: 'HEPA', group: 'Masker' },
+  { key: 'masker_organik', label: 'Organik', group: 'Masker' },
   { key: 'jas_hujan', label: 'Jas Hujan', group: 'Jas Hujan' }
 ];
 
@@ -39,6 +39,7 @@ export default function ApdForm({ onBack, currentUser, overrideRigNo = null, vie
   const [meta, setMeta] = useState({
     rigNo: overrideRigNo || (isKaryawan && assignedRig ? assignedRig : ''),
     tanggal: new Date().toISOString().split('T')[0],
+    lastInspectionDate: '',
     lokasi: '',
     statusRig: '',
     rekomendasi: '',
@@ -81,7 +82,9 @@ export default function ApdForm({ onBack, currentUser, overrideRigNo = null, vie
     message,
     validateBeforeSubmit,
     handleFinalSubmit,
-    handleReviewReport,
+    handleAdminStartEdit,
+    handleAdminCancelEdit,
+    handleAdminSaveEdit,
     handleExportPdf,
     handleExportExcel
   } = useInspectionForm({
@@ -140,7 +143,7 @@ export default function ApdForm({ onBack, currentUser, overrideRigNo = null, vie
   };
 
   const handleSignatureChange = (roleKey, sigData) => {
-    if (isLocked && !isAdmin) return;
+    if (isLocked) return;
     setMeta(prev => {
       const newSignatures = { ...(prev.signatures || {}) };
       if (sigData) {
@@ -219,6 +222,7 @@ export default function ApdForm({ onBack, currentUser, overrideRigNo = null, vie
     <div className="form-sheet rounded-xl border border-slate-300 shadow-md p-4 sm:p-6 max-w-[1600px] mx-auto text-xs font-sans">
       {/* Header Bar Kontrol & Auto-Save / Export */}
       <FormActionHeader
+        title="PPE / APD Inspection"
         onBack={onBack}
         docNo="BMSD / 22/ FO/HSE/01/26"
         status={status}
@@ -230,7 +234,9 @@ export default function ApdForm({ onBack, currentUser, overrideRigNo = null, vie
         onExportExcel={handleExportApdExcel}
         statusLaporan={statusLaporan}
         catatanAdmin={catatanAdmin}
-        onReviewReport={handleReviewReport}
+        onStartAdminEdit={handleAdminStartEdit}
+        onCancelAdminEdit={handleAdminCancelEdit}
+        onSaveAdminEdit={handleAdminSaveEdit}
         submitting={submitting}
       />
 
@@ -243,6 +249,7 @@ export default function ApdForm({ onBack, currentUser, overrideRigNo = null, vie
       )}
 
       <form onSubmit={handleSubmit} className="space-y-4">
+        <div className={`space-y-4 ${isLocked ? 'pointer-events-none select-text' : ''}`}>
         {/* KOP FORMULIR FISIK */}
         <div className="border-2 border-slate-800 text-slate-900">
           <div className="grid grid-cols-12 divide-x-2 divide-y-2 sm:divide-y-0 divide-slate-800 items-center">
@@ -255,11 +262,14 @@ export default function ApdForm({ onBack, currentUser, overrideRigNo = null, vie
               />
             </div>
 
-            {/* Title Section */}
-            <div className="col-span-12 sm:col-span-6 p-3 text-center flex flex-col justify-center bg-slate-50">
-              <h1 className="font-black text-base sm:text-lg text-slate-900 uppercase tracking-wide">
-                INSPEKSI/V&V ALAT PELINDUNG DIRI
+            {/* Title Section (2 Baris: Judul Resmi Huruf Kapital & Subjudul Bahasa Indonesia) */}
+            <div className="col-span-12 sm:col-span-6 p-3 text-center flex flex-col items-center justify-center bg-slate-50">
+              <h1 className="font-black text-sm sm:text-base text-slate-900 uppercase tracking-wide">
+                PPE / APD INSPECTION
               </h1>
+              <p className="font-semibold text-xs text-slate-600 italic mt-0.5">
+                Lembar Pemeriksaan Bulanan Alat Pelindung Diri
+              </p>
             </div>
 
             {/* Meta Document Section */}
@@ -279,8 +289,8 @@ export default function ApdForm({ onBack, currentUser, overrideRigNo = null, vie
             </div>
           </div>
 
-          {/* Sub Header (Rig, Tanggal, Lokasi, Status Rig) */}
-          <div className="border-t-2 border-slate-800 p-2 bg-slate-50 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 font-bold text-xs">
+          {/* Sub Header (Rig, Tanggal, Last Inspection, Lokasi, Status Rig) */}
+          <div className="border-t-2 border-slate-800 p-2 bg-slate-50 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 font-bold text-xs">
             <div className="flex items-center space-x-2">
               <label className="w-16">Rig.</label>
               <span>:</span>
@@ -289,10 +299,10 @@ export default function ApdForm({ onBack, currentUser, overrideRigNo = null, vie
                 name="rigNo"
                 value={meta.rigNo}
                 onChange={handleMetaChange}
-                readOnly={isKaryawan}
+                readOnly={isLocked || isKaryawan}
                 placeholder="Rig No"
                 className={`w-full border-b border-slate-400 bg-transparent px-1 py-0.5 font-bold text-blue-900 focus:outline-none ${
-                  isKaryawan ? 'bg-slate-100 cursor-not-allowed text-slate-700' : ''
+                  isKaryawan || isLocked ? 'bg-slate-100 cursor-not-allowed text-slate-700' : ''
                 }`}
                 required
               />
@@ -305,7 +315,24 @@ export default function ApdForm({ onBack, currentUser, overrideRigNo = null, vie
                 name="tanggal"
                 value={meta.tanggal}
                 onChange={handleMetaChange}
-                className="w-full border-b border-slate-400 bg-transparent px-1 py-0.5 font-bold focus:outline-none"
+                readOnly={isLocked}
+                disabled={isLocked}
+                className="w-full border-b border-slate-400 bg-transparent px-1 py-0.5 font-bold focus:outline-none disabled:cursor-default"
+                required
+              />
+            </div>
+            <div className="flex items-center space-x-2">
+              <label className="w-24 text-[11px] leading-tight">Last Insp. <span className="text-rose-500">*</span></label>
+              <span>:</span>
+              <input
+                type="date"
+                name="lastInspectionDate"
+                data-last-inspection
+                value={meta.lastInspectionDate || ''}
+                onChange={handleMetaChange}
+                readOnly={isLocked}
+                disabled={isLocked}
+                className="w-full border-b border-slate-400 bg-transparent px-1 py-0.5 font-bold focus:outline-none disabled:cursor-default"
                 required
               />
             </div>
@@ -317,8 +344,10 @@ export default function ApdForm({ onBack, currentUser, overrideRigNo = null, vie
                 name="lokasi"
                 value={meta.lokasi}
                 onChange={handleMetaChange}
+                readOnly={isLocked}
+                disabled={isLocked}
                 placeholder="Lokasi Rig"
-                className="w-full border-b border-slate-400 bg-transparent px-1 py-0.5 font-bold focus:outline-none"
+                className="w-full border-b border-slate-400 bg-transparent px-1 py-0.5 font-bold focus:outline-none disabled:cursor-default"
                 required
               />
             </div>
@@ -330,8 +359,10 @@ export default function ApdForm({ onBack, currentUser, overrideRigNo = null, vie
                 name="statusRig"
                 value={meta.statusRig}
                 onChange={handleMetaChange}
+                readOnly={isLocked}
+                disabled={isLocked}
                 placeholder="Operating / Breakdown"
-                className="w-full border-b border-slate-400 bg-transparent px-1 py-0.5 font-bold focus:outline-none"
+                className="w-full border-b border-slate-400 bg-transparent px-1 py-0.5 font-bold focus:outline-none disabled:cursor-default"
               />
             </div>
           </div>
@@ -350,61 +381,65 @@ export default function ApdForm({ onBack, currentUser, overrideRigNo = null, vie
           <p className="text-[11px] text-slate-500 italic">
             * Geser tabel ke kanan untuk melihat seluruh item APD.
           </p>
-          <button
-            type="button"
-            onClick={addRow}
-            className="flex items-center space-x-1 px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[11px] font-bold transition"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Tambah Baris Karyawan</span>
-          </button>
+          {!isLocked && (
+            <button
+              type="button"
+              onClick={addRow}
+              className="flex items-center space-x-1 px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[11px] font-bold transition"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Tambah Baris Karyawan</span>
+            </button>
+          )}
         </div>
 
         {/* TABEL CHECKLIST APD */}
-        <div className="overflow-x-auto border-2 border-slate-800">
-          <table className="w-full border-collapse text-[10px] text-slate-900 min-w-[1400px]">
+        <div className="overflow-x-auto border-2 border-slate-800 pointer-events-auto table-scrollbar">
+          <table className="w-full border-collapse text-[10px] text-slate-900 min-w-[1040px]">
             <thead>
               {/* Header Row 1 */}
               <tr className="bg-slate-200 text-slate-900 font-bold text-center border-b border-slate-800">
-                <th rowSpan={3} className="border-r border-slate-800 p-1 w-8">No.</th>
-                <th rowSpan={3} className="border-r border-slate-800 p-2 w-44">NAMA KARYAWAN</th>
-                <th rowSpan={3} className="border-r border-slate-800 p-2 w-36">JABATAN</th>
+                <th rowSpan={3} className="border-r border-slate-800 p-1 w-7 min-w-[28px]">No.</th>
+                <th rowSpan={3} className="border-r border-slate-800 p-1.5 w-36 min-w-[130px]">NAMA KARYAWAN</th>
+                <th rowSpan={3} className="border-r border-slate-800 p-1.5 w-24 min-w-[90px]">JABATAN</th>
                 <th colSpan={18} className="border-r border-slate-800 p-1 bg-slate-300 uppercase tracking-wider font-extrabold text-xs">
                   ALAT PELINDUNG DIRI
                 </th>
-                <th rowSpan={3} className="p-2 w-40">KETERANGAN</th>
-                <th rowSpan={3} className="p-1 w-8 border-l border-slate-800 bg-slate-100">#</th>
+                <th rowSpan={3} className="p-2 w-36 min-w-[130px]">KETERANGAN</th>
+                {!isLocked && (
+                  <th rowSpan={3} className="p-1 w-7 border-l border-slate-800 bg-slate-100">#</th>
+                )}
               </tr>
 
               {/* Header Row 2 */}
-              <tr className="bg-slate-100 font-bold text-center border-b border-slate-800">
-                <th colSpan={2} className="border-r border-slate-800 p-1">Topi keselamatan</th>
-                <th rowSpan={2} className="border-r border-slate-800 p-1 w-12 leading-tight">Tali Dagu</th>
-                <th colSpan={3} className="border-r border-slate-800 p-1">kaca Mata Keselamatan</th>
-                <th rowSpan={2} className="border-r border-slate-800 p-1 w-12 leading-tight">Sumbat telinga</th>
-                <th rowSpan={2} className="border-r border-slate-800 p-1 w-12">Rompi</th>
-                <th colSpan={2} className="border-r border-slate-800 p-1">Sepatu keselamatan</th>
-                <th rowSpan={2} className="border-r border-slate-800 p-1 w-14 leading-tight">Seragam / Cover all</th>
-                <th colSpan={4} className="border-r border-slate-800 p-1">Sarung tangan</th>
+              <tr className="bg-slate-100 font-bold text-center border-b border-slate-800 text-[10px]">
+                <th colSpan={2} className="border-r border-slate-800 p-1">Topi Keselamatan</th>
+                <th rowSpan={2} className="border-r border-slate-800 p-0.5 w-9 min-w-[36px] max-w-[40px] leading-tight text-[9px]">Tali<br/>Dagu</th>
+                <th colSpan={3} className="border-r border-slate-800 p-1">Kacamata Keselamatan</th>
+                <th rowSpan={2} className="border-r border-slate-800 p-0.5 w-9 min-w-[36px] max-w-[40px] leading-tight text-[9px]">Sumbat<br/>Telinga</th>
+                <th rowSpan={2} className="border-r border-slate-800 p-0.5 w-9 min-w-[36px] max-w-[40px] text-[9px]">Rompi</th>
+                <th colSpan={2} className="border-r border-slate-800 p-1">Sepatu Keselamatan</th>
+                <th rowSpan={2} className="border-r border-slate-800 p-0.5 w-9 min-w-[36px] max-w-[40px] leading-tight text-[9px]">Seragam</th>
+                <th colSpan={4} className="border-r border-slate-800 p-1">Sarung Tangan</th>
                 <th colSpan={2} className="border-r border-slate-800 p-1">Masker</th>
-                <th rowSpan={2} className="border-r border-slate-800 p-1 w-12 leading-tight">Jas Hujan</th>
+                <th rowSpan={2} className="border-r border-slate-800 p-0.5 w-9 min-w-[36px] max-w-[40px] leading-tight text-[9px]">Jas<br/>Hujan</th>
               </tr>
 
               {/* Header Row 3 - Specific Sub items */}
               <tr className="bg-slate-50 font-bold text-center border-b-2 border-slate-800 text-[9px]">
-                <th className="border-r border-slate-800 p-1 w-12">Top Guard</th>
-                <th className="border-r border-slate-800 p-1 w-12">V-Guard</th>
-                <th className="border-r border-slate-800 p-1 w-12">Standar</th>
-                <th className="border-r border-slate-800 p-1 w-14">Safety Google</th>
-                <th className="border-r border-slate-800 p-1 w-12">Resep</th>
-                <th className="border-r border-slate-800 p-1 w-12">Rubber</th>
-                <th className="border-r border-slate-800 p-1 w-12">Standar</th>
-                <th className="border-r border-slate-800 p-1 w-12">Cotton</th>
-                <th className="border-r border-slate-800 p-1 w-12">HDHG</th>
-                <th className="border-r border-slate-800 p-1 w-16">Rubber Hand Glove</th>
-                <th className="border-r border-slate-800 p-1 w-14">Hight Voltage</th>
-                <th className="border-r border-slate-800 p-1 w-14">HEPA Mask</th>
-                <th className="border-r border-slate-800 p-1 w-14">Masker Organik</th>
+                <th className="border-r border-slate-800 p-0.5 w-9 min-w-[36px] max-w-[40px] leading-tight">Top<br/>Guard</th>
+                <th className="border-r border-slate-800 p-0.5 w-9 min-w-[36px] max-w-[40px] leading-tight">V-<br/>Guard</th>
+                <th className="border-r border-slate-800 p-0.5 w-9 min-w-[36px] max-w-[40px]">Standar</th>
+                <th className="border-r border-slate-800 p-0.5 w-9 min-w-[36px] max-w-[40px]">Goggle</th>
+                <th className="border-r border-slate-800 p-0.5 w-9 min-w-[36px] max-w-[40px]">Resep</th>
+                <th className="border-r border-slate-800 p-0.5 w-9 min-w-[36px] max-w-[40px]">Rubber</th>
+                <th className="border-r border-slate-800 p-0.5 w-9 min-w-[36px] max-w-[40px]">Standar</th>
+                <th className="border-r border-slate-800 p-0.5 w-9 min-w-[36px] max-w-[40px]">Cotton</th>
+                <th className="border-r border-slate-800 p-0.5 w-9 min-w-[36px] max-w-[40px]">HDHG</th>
+                <th className="border-r border-slate-800 p-0.5 w-9 min-w-[36px] max-w-[40px]">Rubber</th>
+                <th className="border-r border-slate-800 p-0.5 w-9 min-w-[36px] max-w-[40px] leading-tight">High<br/>Volt</th>
+                <th className="border-r border-slate-800 p-0.5 w-9 min-w-[36px] max-w-[40px]">HEPA</th>
+                <th className="border-r border-slate-800 p-0.5 w-9 min-w-[36px] max-w-[40px]">Organik</th>
               </tr>
             </thead>
 
@@ -422,8 +457,10 @@ export default function ApdForm({ onBack, currentUser, overrideRigNo = null, vie
                       type="text"
                       value={row.nama}
                       onChange={(e) => handleRowChange(rIdx, 'nama', e.target.value)}
+                      readOnly={isLocked}
+                      disabled={isLocked}
                       placeholder="Nama Karyawan"
-                      className="w-full bg-transparent px-1 py-0.5 focus:bg-white focus:outline-none font-semibold"
+                      className="w-full bg-transparent px-1 py-0.5 focus:bg-white focus:outline-none font-semibold disabled:cursor-default"
                     />
                   </td>
 
@@ -433,8 +470,10 @@ export default function ApdForm({ onBack, currentUser, overrideRigNo = null, vie
                       type="text"
                       value={row.jabatan}
                       onChange={(e) => handleRowChange(rIdx, 'jabatan', e.target.value)}
+                      readOnly={isLocked}
+                      disabled={isLocked}
                       placeholder="Jabatan"
-                      className="w-full bg-transparent px-1 py-0.5 focus:bg-white focus:outline-none"
+                      className="w-full bg-transparent px-1 py-0.5 focus:bg-white focus:outline-none disabled:cursor-default"
                     />
                   </td>
 
@@ -446,7 +485,10 @@ export default function ApdForm({ onBack, currentUser, overrideRigNo = null, vie
                         <select
                           value={currentVal}
                           onChange={(e) => handleApdStatusChange(rIdx, col.key, e.target.value)}
-                          className={`w-full text-center font-bold text-[10px] cursor-pointer focus:outline-none rounded py-0.5 ${
+                          disabled={isLocked}
+                          className={`w-full text-center font-bold text-[10px] focus:outline-none rounded py-0.5 transition ${
+                            isLocked ? 'cursor-default pointer-events-none appearance-none' : 'cursor-pointer'
+                          } ${
                             currentVal === '✓' || currentVal === 'v'
                               ? 'bg-emerald-100 text-emerald-800 font-extrabold'
                               : currentVal === 'X'
@@ -467,28 +509,49 @@ export default function ApdForm({ onBack, currentUser, overrideRigNo = null, vie
 
                   {/* Keterangan */}
                   <td className="p-1 border-r border-slate-800">
-                    <input
-                      type="text"
-                      value={row.keterangan}
-                      onChange={(e) => handleRowChange(rIdx, 'keterangan', e.target.value)}
-                      placeholder="Catatan..."
-                      className="w-full bg-transparent px-1 py-0.5 focus:bg-white focus:outline-none"
-                    />
+                    {(() => {
+                      const isDamaged = isApdRowDamaged(row);
+                      const isMissingRemark = isDamaged && !row.keterangan?.trim();
+                      return (
+                        <div>
+                          <input
+                            type="text"
+                            value={row.keterangan}
+                            onChange={(e) => handleRowChange(rIdx, 'keterangan', e.target.value)}
+                            readOnly={isLocked}
+                            disabled={isLocked}
+                            placeholder={isDamaged ? "Wajib isi catatan..." : (isLocked ? "" : "Catatan...")}
+                            className={`w-full bg-transparent px-1 py-0.5 focus:bg-white focus:outline-none transition-colors disabled:cursor-default ${
+                              isMissingRemark
+                                ? 'border border-red-500 bg-red-50/50 text-red-900 rounded'
+                                : ''
+                            }`}
+                          />
+                          {isMissingRemark && (
+                            <span className="text-[8px] font-bold text-red-600 block mt-0.5 leading-tight">
+                              * Wajib isi catatan kerusakan
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </td>
 
                   {/* Delete Action */}
-                  <td className="p-1 text-center bg-slate-50">
-                    {rows.length > 1 && (
-                      <button
-                        type="button"
-                        onClick={() => removeRow(rIdx)}
-                        className="text-slate-400 hover:text-rose-600 transition"
-                        title="Hapus Baris"
-                      >
-                        <Trash2 className="w-3.5 h-3.5 mx-auto" />
-                      </button>
-                    )}
-                  </td>
+                  {!isLocked && (
+                    <td className="p-1 text-center bg-slate-50">
+                      {rows.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => removeRow(rIdx)}
+                          className="text-slate-400 hover:text-rose-600 transition"
+                          title="Hapus Baris"
+                        >
+                          <Trash2 className="w-3.5 h-3.5 mx-auto" />
+                        </button>
+                      )}
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -505,9 +568,12 @@ export default function ApdForm({ onBack, currentUser, overrideRigNo = null, vie
             rows={3}
             value={meta.rekomendasi}
             onChange={handleMetaChange}
+            readOnly={isLocked}
+            disabled={isLocked}
             placeholder="Tuliskan rekomendasi atau APD yang sudah mendekati/melewati tanggal kadaluarsa..."
-            className="w-full p-2 border border-slate-300 rounded text-xs focus:ring-1 focus:ring-blue-500 bg-white"
+            className="w-full p-2 border border-slate-300 rounded text-xs focus:ring-1 focus:ring-blue-500 bg-white disabled:cursor-default"
           />
+        </div>
         </div>
 
         {/* Tanda Tangan Digital 2 Pihak (HFO & TOOLPUSHER) */}
@@ -541,7 +607,6 @@ export default function ApdForm({ onBack, currentUser, overrideRigNo = null, vie
           onExportPdf={handleExportApdPdf}
           onExportExcel={handleExportApdExcel}
           saveState={saveState}
-          onReviewReport={handleReviewReport}
           recordId={recordId}
         />
       </form>

@@ -20,27 +20,28 @@ import {
   Download,
   Building2,
   CheckCircle,
-  AlertCircle
+  AlertCircle,
+  Edit3
 } from 'lucide-react';
 import { exportToPdf, exportToExcel, exportMonthlyRecapExcel, FORM_META_MAP, formatDateDisplay } from '../utils/exportUtils';
 import PeriodFilter from '../components/PeriodFilter';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../context/AuthContext';
-import AdminApprovalPanel from '../components/forms/AdminApprovalPanel';
+import useRigs from '../hooks/useRigs';
 
 const RIG_LIST = Array.from({ length: 20 }, (_, i) => `BMS ${String(i + 1).padStart(2, '0')}`);
 
 const FORM_OPTIONS = [
   { key: 'all', label: 'Semua 9 Formulir HSE' },
-  { key: 'apd', label: 'Inspeksi APD (Alat Pelindung Diri)', docNo: 'BMSD / 22/ FO/HSE/01/26' },
-  { key: 'apar', label: 'Inspeksi APAR (Pemadam Api Ringan)', docNo: 'BMSD/ 13/ FO/ HSE/ 12/ 25' },
-  { key: 'harness', label: 'Inspeksi Full Body Harness & Lanyard', docNo: 'BMSD/17/FO/HSE/08/26' },
-  { key: 'eyewash', label: 'Eye Wash & Shower Inspection Form', docNo: 'BMSD/44/FO/HSE/12/25' },
-  { key: 'firstaid', label: 'Inspeksi Kotak P3K (First Aid Box)', docNo: 'BMSD/46/FO/HSE/04/25' },
-  { key: 'oxigent', label: 'Inspeksi Tabung Oksigen Medis', docNo: 'BMSD/47/FO/HSE/08/21' },
-  { key: 'scba', label: 'Inspeksi SCBA Pernapasan Darurat', docNo: 'BMSD/43/FO/HSE/06/25' },
-  { key: 'spillkit', label: 'Inspeksi Spill Kit Tumpahan Minyak', docNo: 'BMSD/48/FO/HSE/09/21' },
-  { key: 'stretcher', label: 'Inspeksi Tandu Evakuasi (Stretcher)', docNo: 'BMSD/45/FO/HSE/06/20' }
+  { key: 'apar', label: 'APAR Inspection', docNo: 'BMSD/13/FO/HSE/12/25' },
+  { key: 'apd', label: 'PPE / APD Inspection', docNo: 'BMSD/22/FO/HSE/01/26' },
+  { key: 'eyewash', label: 'Eye Wash & Shower Inspection', docNo: 'BMSD/44/FO/HSE/12/25' },
+  { key: 'firstaid', label: 'First Aid Box Inspection', docNo: 'BMSD/46/FO/HSE/04/25' },
+  { key: 'harness', label: 'Full Body Harness Inspection', docNo: 'BMSD/17/FO/HSE/08/26' },
+  { key: 'oxigent', label: 'Oxygen Inspection', docNo: 'BMSD/47/FO/HSE/08/21' },
+  { key: 'scba', label: 'SCBA Inspection', docNo: 'BMSD/43/FO/HSE/06/25' },
+  { key: 'spillkit', label: 'Spill Kit Inspection', docNo: 'BMSD/48/FO/HSE/09/21' },
+  { key: 'stretcher', label: 'Stretcher Inspection', docNo: 'BMSD/45/FO/HSE/06/20' }
 ];
 
 const MONTHS = [
@@ -69,6 +70,8 @@ export default function AdminReportsPage() {
   const [error, setError] = useState(null);
   const [selectedInspection, setSelectedInspection] = useState(null);
   const [generatingPdfId, setGeneratingPdfId] = useState(null);
+
+  const { rigs } = useRigs();
 
   // State Filters
   const [selectedRig, setSelectedRig] = useState('all');
@@ -125,44 +128,6 @@ export default function AdminReportsPage() {
     return () => clearInterval(pollingInterval);
   }, []);
 
-  // Handle Review Report (Approve / Revision / Reject) oleh Admin
-  const handleReviewReport = async (inspectionId, newStatus, note) => {
-    try {
-      const res = await fetch(`/api/reports/${inspectionId}/review`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(token ? { 'Authorization': `Bearer ${token}` } : {})
-        },
-        body: JSON.stringify({
-          status_laporan: newStatus,
-          catatan_admin: note
-        })
-      });
-      const data = await res.json();
-      if (!res.ok || !data.success) throw new Error(data.message || 'Gagal memperbarui status laporan.');
-      
-      // Update data di state lokal
-      setInspections(prev => prev.map(item => item.id === inspectionId ? {
-        ...item,
-        status_laporan: newStatus,
-        catatan_admin: note,
-        status: newStatus === 'Revision' ? 'draft' : item.status
-      } : item));
-
-      if (selectedInspection && selectedInspection.id === inspectionId) {
-        setSelectedInspection(prev => ({
-          ...prev,
-          status_laporan: newStatus,
-          catatan_admin: note,
-          status: newStatus === 'Revision' ? 'draft' : prev.status
-        }));
-      }
-    } catch (err) {
-      alert('Gagal mereview laporan: ' + err.message);
-    }
-  };
-
   // Filter Data di sisi client
   const filteredData = useMemo(() => {
     return inspections.filter((item) => {
@@ -179,13 +144,12 @@ export default function AdminReportsPage() {
         if (!itemType.includes(selectedForm.toLowerCase())) return false;
       }
 
-      // Filter Status
+      // Filter Status (Hanya Submitted & Draft)
       if (selectedStatus !== 'all') {
         const itemStatusLaporan = item.status_laporan || (item.status === 'submitted' ? 'Submitted' : 'Draft');
         if (selectedStatus === 'draft' && item.status !== 'draft' && itemStatusLaporan !== 'Draft') return false;
-        if (selectedStatus === 'Revision' && itemStatusLaporan !== 'Revision') return false;
         if (selectedStatus === 'Submitted') {
-          if (itemStatusLaporan === 'Revision' || item.status === 'draft') return false;
+          if (item.status !== 'submitted' && itemStatusLaporan !== 'Submitted' && itemStatusLaporan !== 'Approved') return false;
         }
       }
 
@@ -392,8 +356,8 @@ export default function AdminReportsPage() {
               onChange={(e) => setSelectedRig(e.target.value)}
               className="px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
             >
-              <option value="all">Semua Rig (20 Rig)</option>
-              {RIG_LIST.map((rig) => (
+              <option value="all">Semua Rig ({rigs.length} Rig)</option>
+              {rigs.map((rig) => (
                 <option key={rig} value={rig}>{rig}</option>
               ))}
             </select>
@@ -416,8 +380,7 @@ export default function AdminReportsPage() {
               className="px-3 py-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl text-xs font-bold text-slate-800 dark:text-slate-200 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer"
             >
               <option value="all">Semua Status</option>
-              <option value="Submitted">✓ Selesai / Terkirim (Submitted)</option>
-              <option value="Revision">⚠️ Perlu Revisi (Revision)</option>
+              <option value="Submitted">Selesai / Terkirim (Submitted)</option>
               <option value="draft">Draft (Berjalan)</option>
             </select>
 
@@ -546,12 +509,7 @@ export default function AdminReportsPage() {
 
                       {/* Status Laporan Workflow */}
                       <td className="py-3 px-3.5">
-                        {item.status_laporan === 'Revision' ? (
-                          <span className="inline-flex items-center space-x-1 px-3 py-1 rounded-full text-xs font-bold text-white bg-orange-500 border border-orange-600 animate-pulse shadow-md">
-                            <AlertTriangle className="w-3.5 h-3.5 text-white" />
-                            <span>Revision</span>
-                          </span>
-                        ) : isSubmitted || item.status_laporan === 'Submitted' || item.status_laporan === 'Approved' ? (
+                        {isSubmitted || item.status_laporan === 'Submitted' || item.status_laporan === 'Approved' ? (
                           <span className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-emerald-100 text-emerald-800 dark:bg-emerald-950/80 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800">
                             <CheckCircle2 className="w-3 h-3 text-emerald-600" />
                             <span>Submitted</span>
@@ -690,13 +648,26 @@ export default function AdminReportsPage() {
 
             {/* Body Dokumen Pratinjau */}
             <div className="p-5 overflow-y-auto space-y-4 text-xs">
-              {/* Panel Keputusan Administrator */}
-              <AdminApprovalPanel
-                statusLaporan={selectedInspection.status_laporan || (selectedInspection.status === 'submitted' ? 'Submitted' : 'Draft')}
-                catatanAdmin={selectedInspection.catatan_admin || ''}
-                onReview={(newStatus, note) => handleReviewReport(selectedInspection.id, newStatus, note)}
-                submitting={false}
-              />
+              {/* Status Laporan & Navigasi Edit untuk Admin */}
+              <div className="flex items-center justify-between p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                <div className="flex items-center space-x-2">
+                  <div className={`w-2.5 h-2.5 rounded-full ${(selectedInspection.status === 'submitted' || selectedInspection.status_laporan === 'Submitted' || selectedInspection.status_laporan === 'Approved') ? 'bg-emerald-500' : 'bg-amber-500'}`} />
+                  <span className="font-bold text-xs text-slate-700 dark:text-slate-300">
+                    Status: <span className="font-extrabold uppercase">{(selectedInspection.status === 'submitted' || selectedInspection.status_laporan === 'Submitted' || selectedInspection.status_laporan === 'Approved') ? 'Submitted (Sah / Selesai)' : 'Draft'}</span>
+                  </span>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => {
+                    const formTypeSlug = String(selectedInspection.form_type || '').toLowerCase().replace(/[^a-z0-9]/g, '');
+                    navigate(`/inspeksi/${selectedInspection.form_code || formTypeSlug}?rig=${encodeURIComponent(selectedInspection.rig_no || '')}`);
+                  }}
+                  className="flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white font-bold text-xs shadow-xs transition cursor-pointer"
+                >
+                  <Edit3 className="w-3.5 h-3.5" />
+                  <span>Buka & Edit Formulir</span>
+                </button>
+              </div>
 
               {/* Box KOP Resmi */}
               <div className="border-2 border-slate-800 dark:border-slate-700 rounded-lg overflow-hidden bg-white text-slate-900">
@@ -708,7 +679,7 @@ export default function AdminReportsPage() {
                     <h4 className="font-black text-xs uppercase tracking-wide">
                       {selectedInspection.form_type}
                     </h4>
-                    <p className="text-[9px] text-slate-500 italic mt-0.5">PT. Besmindo Materi Sewatama</p>
+                    <p className="text-[9px] text-slate-500 italic mt-0.5">Lembar Pemeriksaan Keselamatan Operasional Rig</p>
                   </div>
                   <div className="col-span-3 p-2 text-[9px] divide-y divide-slate-300">
                     <div className="flex justify-between py-0.5">
@@ -733,19 +704,6 @@ export default function AdminReportsPage() {
                   <div>Lokasi: <span className="font-normal">{selectedInspection.lokasi || 'Rig Site'}</span></div>
                   <div>Status Rig: <span className="font-normal">{selectedInspection.status_rig || 'Operating'}</span></div>
                 </div>
-              </div>
-
-              {/* Panel Keputusan Administrator (Approval Workflow) */}
-              <div className="my-2">
-                <AdminApprovalPanel
-                  isAdmin={true}
-                  statusLaporan={selectedInspection.status_laporan || (selectedInspection.status === 'submitted' ? 'Submitted' : 'Draft')}
-                  currentStatus={selectedInspection.status_laporan || (selectedInspection.status === 'submitted' ? 'Submitted' : 'Draft')}
-                  reportStatus={selectedInspection.status_laporan || (selectedInspection.status === 'submitted' ? 'Submitted' : 'Draft')}
-                  catatanAdmin={selectedInspection.catatan_admin || ''}
-                  onReviewReport={(newStatus, note) => handleReviewReport(selectedInspection.id, newStatus, note)}
-                  reportId={selectedInspection.id}
-                />
               </div>
 
               {/* Rekomendasi Section */}

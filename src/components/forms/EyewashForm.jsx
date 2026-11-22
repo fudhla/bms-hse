@@ -6,7 +6,7 @@ import { generateEyewashPDF, generateEyewashExcel } from '../../utils/exportUtil
 import FormActionHeader from './FormActionHeader';
 import FormSubmitFooter from './FormSubmitFooter';
 import DigitalSignatureSection from './DigitalSignatureSection';
-import AdminApprovalPanel from './AdminApprovalPanel';
+import { isEyewashRowDamaged } from '../../utils/formValidationUtils';
 
 // ── 1. INISIALISASI DATA DEFAULT CHECKLIST (IDENTIK UNTUK STANDAR & HYBRID) ──
 // Sesuai mandat: ISI TABEL TETAP SAMA untuk kedua tab (tidak digandakan).
@@ -63,6 +63,7 @@ function EyewashTabPanel({
   // Metadata Utama Independen
   const [meta, setMeta] = useState({
     period: new Date().toISOString().slice(0, 7),
+    lastInspectionDate: '',
     rigNo: overrideRigNo || (isKaryawan && assignedRig ? assignedRig : ''),
     hesOfficerName: '',
     toolPusherName: '',
@@ -98,7 +99,9 @@ function EyewashTabPanel({
     message,
     validateBeforeSubmit,
     handleFinalSubmit,
-    handleReviewReport,
+    handleAdminStartEdit,
+    handleAdminCancelEdit,
+    handleAdminSaveEdit,
     buildExportPayload,
     initialData,
     initialLoaded
@@ -194,7 +197,7 @@ function EyewashTabPanel({
   };
 
   const handleSignatureChange = (roleKey, sigData) => {
-    if (isLocked && !isAdmin) return;
+    if (isLocked) return;
     setMeta(prev => {
       const newSignatures = { ...(prev.signatures || {}) };
       if (sigData) {
@@ -226,6 +229,7 @@ function EyewashTabPanel({
     <div className="form-sheet bg-white border border-slate-300 shadow-md rounded-2xl p-4 sm:p-6 max-w-[1600px] mx-auto text-xs font-sans">
       {/* Header Bar Kontrol & Auto-Save / Export */}
       <FormActionHeader
+        title="Eye Wash & Shower Inspection"
         onBack={onBack}
         docNo="BMSD/44/FO/HSE/12/25"
         status={status}
@@ -237,7 +241,9 @@ function EyewashTabPanel({
         onExportExcel={handleExportEyewashExcel}
         statusLaporan={statusLaporan}
         catatanAdmin={catatanAdmin}
-        onReviewReport={handleReviewReport}
+        onStartAdminEdit={handleAdminStartEdit}
+        onCancelAdminEdit={handleAdminCancelEdit}
+        onSaveAdminEdit={handleAdminSaveEdit}
         submitting={submitting}
       />
 
@@ -250,6 +256,7 @@ function EyewashTabPanel({
       )}
 
       <form onSubmit={handleSubmit} className="space-y-6">
+        <div className={`space-y-6 ${isLocked ? 'pointer-events-none select-text' : ''}`}>
         {/* KOP FORMULIR FISIK (Clean Paper Document Surfaces & Borders) */}
         <div className="border border-slate-300 rounded-xl overflow-hidden shadow-xs text-slate-900 bg-white">
           <div className="grid grid-cols-12 divide-x divide-y sm:divide-y-0 divide-slate-300 items-center">
@@ -266,16 +273,13 @@ function EyewashTabPanel({
               />
             </div>
 
-            {/* Judul Formulir di KOP Fisik */}
-            <div className="col-span-12 sm:col-span-4 p-3 text-center bg-slate-50 border-t sm:border-t-0 border-slate-300">
+            {/* Judul Formulir di KOP Fisik (2 Baris: Judul Resmi Huruf Kapital & Subjudul Bahasa Indonesia) */}
+            <div className="col-span-12 sm:col-span-4 p-3 text-center flex flex-col items-center justify-center bg-slate-50 border-t sm:border-t-0 border-slate-300">
               <h1 className="text-xs sm:text-sm font-black uppercase text-slate-900 tracking-wider">
-                EYE WASH & SHOWER INSPECTION FORM
+                EYE WASH &amp; SHOWER INSPECTION ({label?.toUpperCase() || (subType === 'hybrid' ? 'HYBRID' : 'KONVENSIONAL')})
               </h1>
-              <p className="text-[11px] font-bold text-cyan-700 uppercase mt-0.5">
-                ({label})
-              </p>
-              <p className="text-[9px] text-slate-500 font-medium">
-                Safety Shower & Eyewash Station Monthly Inspection
+              <p className="text-[11px] text-slate-600 font-semibold italic mt-0.5">
+                {docIndo || (subType === 'hybrid' ? 'Lembar Pemeriksaan Bulanan Alat Pencuci Mata & Bilas Tubuh Darurat (Hybrid)' : 'Lembar Pemeriksaan Bulanan Alat Pencuci Mata & Bilas Tubuh Darurat (Konvensional)')}
               </p>
             </div>
 
@@ -307,6 +311,22 @@ function EyewashTabPanel({
                 value={meta.period}
                 onChange={handleMetaChange}
                 placeholder="Bulan / Tahun (misal: September 2026)"
+                className="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1 text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                required
+              />
+            </div>
+            <div className="flex items-center space-x-2 max-w-md">
+              <label className="w-40 text-[11px] text-slate-700 leading-tight">
+                Last Inspection Date / Tgl Terakhir <span className="text-rose-500 font-bold">*</span>
+              </label>
+              <span className="text-slate-400">:</span>
+              <input
+                type="date"
+                name="lastInspectionDate"
+                data-last-inspection
+                value={meta.lastInspectionDate || ''}
+                onChange={handleMetaChange}
+                readOnly={isLocked}
                 className="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1 text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
                 required
               />
@@ -371,7 +391,7 @@ function EyewashTabPanel({
             </span>
           </div>
 
-          <div className="overflow-x-auto border border-slate-300 rounded-xl shadow-xs bg-white">
+          <div className="overflow-x-auto border border-slate-300 rounded-xl shadow-xs bg-white pointer-events-auto table-scrollbar">
             <table className="w-full border-collapse text-[10px] text-slate-900 min-w-[1000px]">
               <thead>
                 <tr className="bg-slate-100 font-bold text-center border-b border-slate-300 text-slate-800">
@@ -403,7 +423,7 @@ function EyewashTabPanel({
                         type="date"
                         value={row.date}
                         onChange={(e) => handleShowerChange(idx, 'date', e.target.value)}
-                        disabled={isLocked}
+                        readOnly={isLocked}
                         className="w-full bg-transparent border-b border-dashed border-slate-300 focus:outline-none focus:border-blue-500 text-slate-800"
                       />
                     </td>
@@ -413,7 +433,7 @@ function EyewashTabPanel({
                         value={row.penempatan}
                         onChange={(e) => handleShowerChange(idx, 'penempatan', e.target.value)}
                         placeholder="Posisi / Area"
-                        disabled={isLocked}
+                        readOnly={isLocked}
                         className="w-full bg-transparent border-b border-dashed border-slate-300 focus:outline-none focus:border-blue-500 text-slate-800 px-1"
                       />
                     </td>
@@ -423,7 +443,6 @@ function EyewashTabPanel({
                       <select
                         value={normalizeCond(row.waterTank)}
                         onChange={(e) => handleShowerChange(idx, 'waterTank', e.target.value)}
-                        disabled={isLocked}
                         className={`w-full text-center font-bold text-xs py-1 rounded focus:outline-none cursor-pointer border border-slate-200 transition ${getSelectClass(row.waterTank)}`}
                       >
                         <option value="-">-</option>
@@ -438,7 +457,6 @@ function EyewashTabPanel({
                       <select
                         value={normalizeCond(row.waterSupply)}
                         onChange={(e) => handleShowerChange(idx, 'waterSupply', e.target.value)}
-                        disabled={isLocked}
                         className={`w-full text-center font-bold text-xs py-1 rounded focus:outline-none cursor-pointer border border-slate-200 transition ${getSelectClass(row.waterSupply)}`}
                       >
                         <option value="-">-</option>
@@ -453,7 +471,6 @@ function EyewashTabPanel({
                       <select
                         value={normalizeCond(row.waterLine)}
                         onChange={(e) => handleShowerChange(idx, 'waterLine', e.target.value)}
-                        disabled={isLocked}
                         className={`w-full text-center font-bold text-xs py-1 rounded focus:outline-none cursor-pointer border border-slate-200 transition ${getSelectClass(row.waterLine)}`}
                       >
                         <option value="-">-</option>
@@ -468,7 +485,6 @@ function EyewashTabPanel({
                       <select
                         value={normalizeCond(row.shower)}
                         onChange={(e) => handleShowerChange(idx, 'shower', e.target.value)}
-                        disabled={isLocked}
                         className={`w-full text-center font-bold text-xs py-1 rounded focus:outline-none cursor-pointer border border-slate-200 transition ${getSelectClass(row.shower)}`}
                       >
                         <option value="-">-</option>
@@ -483,7 +499,6 @@ function EyewashTabPanel({
                       <select
                         value={normalizeCond(row.cleanness)}
                         onChange={(e) => handleShowerChange(idx, 'cleanness', e.target.value)}
-                        disabled={isLocked}
                         className={`w-full text-center font-bold text-xs py-1 rounded focus:outline-none cursor-pointer border border-slate-200 transition ${getSelectClass(row.cleanness)}`}
                       >
                         <option value="-">-</option>
@@ -498,7 +513,6 @@ function EyewashTabPanel({
                       <select
                         value={normalizeCond(row.pump)}
                         onChange={(e) => handleShowerChange(idx, 'pump', e.target.value)}
-                        disabled={isLocked}
                         className={`w-full text-center font-bold text-xs py-1 rounded focus:outline-none cursor-pointer border border-slate-200 transition ${getSelectClass(row.pump)}`}
                       >
                         <option value="-">-</option>
@@ -510,14 +524,31 @@ function EyewashTabPanel({
 
                     {/* Remarks */}
                     <td className="p-1">
-                      <input
-                        type="text"
-                        value={row.remarks}
-                        onChange={(e) => handleShowerChange(idx, 'remarks', e.target.value)}
-                        placeholder="Keterangan..."
-                        disabled={isLocked}
-                        className="w-full bg-transparent border-b border-dashed border-slate-300 focus:outline-none focus:border-blue-500 text-slate-800 px-1"
-                      />
+                      {(() => {
+                        const isDamaged = isEyewashRowDamaged(row);
+                        const isMissing = isDamaged && !row.remarks?.trim();
+                        return (
+                          <div>
+                            <input
+                              type="text"
+                              value={row.remarks}
+                              onChange={(e) => handleShowerChange(idx, 'remarks', e.target.value)}
+                              placeholder={isDamaged ? "Wajib isi catatan..." : "Keterangan..."}
+                              readOnly={isLocked}
+                              className={`w-full bg-transparent border-b text-slate-800 px-1 focus:outline-none transition-colors ${
+                                isMissing
+                                  ? 'border-red-500 bg-red-50/50 placeholder-red-400 font-medium'
+                                  : 'border-dashed border-slate-300 focus:border-blue-500'
+                              }`}
+                            />
+                            {isMissing && (
+                              <span className="text-[8px] font-bold text-red-600 block mt-0.5 leading-tight">
+                                * Wajib isi catatan kerusakan
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </td>
                   </tr>
                 ))}
@@ -537,7 +568,7 @@ function EyewashTabPanel({
             </span>
           </div>
 
-          <div className="overflow-x-auto border border-slate-300 rounded-xl shadow-xs bg-white">
+          <div className="overflow-x-auto border border-slate-300 rounded-xl shadow-xs bg-white pointer-events-auto table-scrollbar">
             <table className="w-full border-collapse text-[10px] text-slate-900 min-w-[1000px]">
               <thead>
                 <tr className="bg-slate-100 font-bold text-center border-b border-slate-300 text-slate-800">
@@ -579,7 +610,7 @@ function EyewashTabPanel({
                           type="date"
                           value={row.date}
                           onChange={(e) => handleEyewashChange(idx, 'date', e.target.value)}
-                          disabled={isLocked}
+                          readOnly={isLocked}
                           className="w-full bg-transparent border-b border-dashed border-slate-300 focus:outline-none focus:border-blue-500 text-slate-800"
                         />
                       </td>
@@ -589,7 +620,7 @@ function EyewashTabPanel({
                           type="text"
                           value={row.penempatan}
                           onChange={(e) => handleEyewashChange(idx, 'penempatan', e.target.value)}
-                          disabled={isLocked}
+                          readOnly={isLocked}
                           className="w-full bg-transparent border-b border-dashed border-slate-300 focus:outline-none focus:border-blue-500 text-slate-800 px-1"
                         />
                       </td>
@@ -599,7 +630,6 @@ function EyewashTabPanel({
                         <select
                           value={normalizeCond(row.waterTank)}
                           onChange={(e) => handleEyewashChange(idx, 'waterTank', e.target.value)}
-                          disabled={isLocked}
                           className={`w-full text-center font-bold text-xs py-1 rounded focus:outline-none cursor-pointer border border-slate-200 transition ${getSelectClass(row.waterTank)}`}
                         >
                           <option value="-">-</option>
@@ -614,7 +644,6 @@ function EyewashTabPanel({
                         <select
                           value={normalizeCond(row.shower)}
                           onChange={(e) => handleEyewashChange(idx, 'shower', e.target.value)}
-                          disabled={isLocked}
                           className={`w-full text-center font-bold text-xs py-1 rounded focus:outline-none cursor-pointer border border-slate-200 transition ${getSelectClass(row.shower)}`}
                         >
                           <option value="-">-</option>
@@ -629,7 +658,6 @@ function EyewashTabPanel({
                         <select
                           value={normalizeCond(row.adhesive)}
                           onChange={(e) => handleEyewashChange(idx, 'adhesive', e.target.value)}
-                          disabled={isLocked}
                           className={`w-full text-center font-bold text-xs py-1 rounded focus:outline-none cursor-pointer border border-slate-200 transition ${getSelectClass(row.adhesive)}`}
                         >
                           <option value="-">-</option>
@@ -644,7 +672,6 @@ function EyewashTabPanel({
                         <select
                           value={normalizeCond(row.waterSupply)}
                           onChange={(e) => handleEyewashChange(idx, 'waterSupply', e.target.value)}
-                          disabled={isLocked}
                           className={`w-full text-center font-bold text-xs py-1 rounded focus:outline-none cursor-pointer border border-slate-200 transition ${getSelectClass(row.waterSupply)}`}
                         >
                           <option value="-">-</option>
@@ -659,7 +686,6 @@ function EyewashTabPanel({
                         <select
                           value={normalizeCond(row.closed)}
                           onChange={(e) => handleEyewashChange(idx, 'closed', e.target.value)}
-                          disabled={isLocked}
                           className={`w-full text-center font-bold text-xs py-1 rounded focus:outline-none cursor-pointer border border-slate-200 transition ${getSelectClass(row.closed)}`}
                         >
                           <option value="-">-</option>
@@ -674,7 +700,6 @@ function EyewashTabPanel({
                         <select
                           value={normalizeCond(row.cover)}
                           onChange={(e) => handleEyewashChange(idx, 'cover', e.target.value)}
-                          disabled={isLocked}
                           className={`w-full text-center font-bold text-xs py-1 rounded focus:outline-none cursor-pointer border border-slate-200 transition ${getSelectClass(row.cover)}`}
                         >
                           <option value="-">-</option>
@@ -686,14 +711,31 @@ function EyewashTabPanel({
 
                       {/* Remarks */}
                       <td className="p-1">
-                        <input
-                          type="text"
-                          value={row.remarks}
-                          onChange={(e) => handleEyewashChange(idx, 'remarks', e.target.value)}
-                          placeholder="Keterangan..."
-                          disabled={isLocked}
-                          className="w-full bg-transparent border-b border-dashed border-slate-300 focus:outline-none focus:border-blue-500 text-slate-800 px-1"
-                        />
+                        {(() => {
+                          const isDamaged = isEyewashRowDamaged(row);
+                          const isMissing = isDamaged && !row.remarks?.trim();
+                          return (
+                            <div>
+                              <input
+                                type="text"
+                                value={row.remarks}
+                                onChange={(e) => handleEyewashChange(idx, 'remarks', e.target.value)}
+                                placeholder={isDamaged ? "Wajib isi catatan..." : "Keterangan..."}
+                                readOnly={isLocked}
+                                className={`w-full bg-transparent border-b text-slate-800 px-1 focus:outline-none transition-colors ${
+                                  isMissing
+                                    ? 'border-red-500 bg-red-50/50 placeholder-red-400 font-medium'
+                                    : 'border-dashed border-slate-300 focus:border-blue-500'
+                                }`}
+                              />
+                              {isMissing && (
+                                <span className="text-[8px] font-bold text-red-600 block mt-0.5 leading-tight">
+                                  * Wajib isi catatan kerusakan
+                                </span>
+                              )}
+                            </div>
+                          );
+                        })()}
                       </td>
                     </tr>
                   );
@@ -701,6 +743,7 @@ function EyewashTabPanel({
               </tbody>
             </table>
           </div>
+        </div>
         </div>
 
         {/* Tanda Tangan Digital 2 Pihak (HFO & TOOLPUSHER) */}
@@ -734,7 +777,6 @@ function EyewashTabPanel({
           onExportPdf={handleExportEyewashPdf}
           onExportExcel={handleExportEyewashExcel}
           saveState={saveState}
-          onReviewReport={handleReviewReport}
           recordId={recordId}
         />
       </form>
@@ -759,7 +801,7 @@ export default function EyewashForm(props) {
               Eye Wash &amp; Shower Inspection Form
             </h2>
             <p className="text-[11px] text-slate-500">
-              Pilih tipe formulir inspeksi: Standar atau Hybrid
+              Pilih tipe formulir inspeksi: Konvensional atau Hybrid
             </p>
           </div>
         </div>
@@ -776,7 +818,7 @@ export default function EyewashForm(props) {
             }`}
           >
             <ShieldCheck className="w-4 h-4" />
-            <span>Standar</span>
+            <span>Konvensional</span>
             <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold ${
               activeTab === 'standar'
                 ? 'bg-white/20 text-white'
@@ -808,12 +850,13 @@ export default function EyewashForm(props) {
         </div>
       </div>
 
-      {/* Konten Form Tab 1: Standar */}
+      {/* Konten Form Tab 1: Konvensional */}
       <div className={activeTab === 'standar' ? 'block' : 'hidden'}>
         <EyewashTabPanel
           subType="standar"
-          label="Standar"
-          docSubtitle="Eye Wash & Shower Inspection Form (Standar)"
+          label="Konvensional"
+          docSubtitle="Eye Wash & Shower Inspection (Konvensional)"
+          docIndo="Lembar Pemeriksaan Bulanan Alat Pencuci Mata & Bilas Tubuh Darurat (Konvensional)"
           {...props}
         />
       </div>
@@ -823,7 +866,8 @@ export default function EyewashForm(props) {
         <EyewashTabPanel
           subType="hybrid"
           label="Hybrid"
-          docSubtitle="Eye Wash & Shower Inspection Form (Hybrid)"
+          docSubtitle="Eye Wash & Shower Inspection (Hybrid)"
+          docIndo="Lembar Pemeriksaan Bulanan Alat Pencuci Mata & Bilas Tubuh Darurat (Hybrid)"
           {...props}
         />
       </div>

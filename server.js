@@ -65,15 +65,15 @@ const ALL_RIGS = [
 
 // ── DEFINISI 9 FORMULIR INSPEKSI HSE STANDAR ─────────────────────
 const FORM_DEFINITIONS = [
-  { id: 'apar', title: 'APAR Inspection Form', docNo: 'BMSD/13/FO/HSE/12/25', icon: 'Flame', matchers: ['apar'] },
-  { id: 'apd', title: 'APD / PPE Inspection Form', docNo: 'BMSD/22/FO/HSE/01/26', icon: 'ShieldAlert', matchers: ['apd', 'pelindung diri', 'v&v'] },
-  { id: 'eyewash', title: 'Eye Wash & Shower Inspection Form', docNo: 'BMSD/44/FO/HSE/12/25', icon: 'Eye', matchers: ['shower', 'eyewash', 'eye wash'] },
-  { id: 'firstaid', title: 'First Aid Box Form', docNo: 'BMSD/46/FO/HSE/04/25', icon: 'HeartPulse', matchers: ['first aid', 'p3k'] },
-  { id: 'harness', title: 'Harness Inspection Form', docNo: 'BMSD/17/FO/HSE/08/26', icon: 'Shield', matchers: ['harness', 'lanyard'] },
-  { id: 'oxigent', title: 'Oxigent Monthly Form', docNo: 'BMSD/47/FO/HSE/08/21', icon: 'Cylinder', matchers: ['oxigent', 'oksigen'] },
-  { id: 'scba', title: 'SCBA Monthly Form', docNo: 'BMSD/43/FO/HSE/06/25', icon: 'Wind', matchers: ['scba'] },
-  { id: 'spillkit', title: 'Spill Kit Inspection Form', docNo: 'BMSD/48/FO/HSE/09/21', icon: 'Box', matchers: ['spill kit', 'spillkit'] },
-  { id: 'stretcher', title: 'Stretcher Inspection Form', docNo: 'BMSD/45/FO/HSE/06/20', icon: 'Activity', matchers: ['stretcher', 'tandu'] }
+  { id: 'apar', title: 'APAR Inspection', docNo: 'BMSD/13/FO/HSE/12/25', icon: 'Flame', matchers: ['apar'] },
+  { id: 'apd', title: 'PPE / APD Inspection', docNo: 'BMSD/22/FO/HSE/01/26', icon: 'ShieldAlert', matchers: ['apd', 'ppe', 'pelindung diri', 'v&v'] },
+  { id: 'eyewash', title: 'Eye Wash & Shower Inspection', docNo: 'BMSD/44/FO/HSE/12/25', icon: 'Eye', matchers: ['shower', 'eyewash', 'eye wash'] },
+  { id: 'firstaid', title: 'First Aid Box Inspection', docNo: 'BMSD/46/FO/HSE/04/25', icon: 'HeartPulse', matchers: ['first aid', 'firstaid', 'p3k'] },
+  { id: 'harness', title: 'Full Body Harness Inspection', docNo: 'BMSD/17/FO/HSE/08/26', icon: 'Shield', matchers: ['harness', 'harnes', 'lanyard'] },
+  { id: 'oxigent', title: 'Oxygen Inspection', docNo: 'BMSD/47/FO/HSE/08/21', icon: 'Cylinder', matchers: ['oxigent', 'oxygen', 'oksigen'] },
+  { id: 'scba', title: 'SCBA Inspection', docNo: 'BMSD/43/FO/HSE/06/25', icon: 'Wind', matchers: ['scba', 'elsa'] },
+  { id: 'spillkit', title: 'Spill Kit Inspection', docNo: 'BMSD/48/FO/HSE/09/21', icon: 'Box', matchers: ['spill kit', 'spillkit', 'spill'] },
+  { id: 'stretcher', title: 'Stretcher Inspection', docNo: 'BMSD/45/FO/HSE/06/20', icon: 'Activity', matchers: ['stretcher', 'strecther', 'strechter', 'tandu'] }
 ];
 
 // Helper normalisasi nama Rig
@@ -335,7 +335,10 @@ function matchForm(formType) {
         tanggal_perbaikan DATE NULL,
         catatan_perbaikan TEXT NULL,
         diperbaiki_oleh VARCHAR(150) NULL,
-        status_alert ENUM('OPEN', 'PENDING_REVIEW', 'CLOSED', 'REJECTED') NOT NULL DEFAULT 'OPEN',
+        dikirim_oleh VARCHAR(150) NULL,
+        tanggal_kirim DATETIME NULL,
+        catatan_pengiriman TEXT NULL,
+        status_alert ENUM('OPEN', 'IN_PROGRESS', 'PENDING_REVIEW', 'CLOSED', 'REJECTED') NOT NULL DEFAULT 'OPEN',
         alasan_reject TEXT NULL,
         diverifikasi_oleh VARCHAR(150) NULL,
         tanggal_verifikasi DATETIME NULL,
@@ -345,7 +348,47 @@ function matchForm(formType) {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
 
+    // Pastikan kolom baru dan enum IN_PROGRESS sudah ada di tabel inspection_alerts jika tabel sudah pernah dibuat
     try {
+      await connection.query(`
+        ALTER TABLE inspection_alerts
+        MODIFY COLUMN status_alert ENUM('OPEN', 'IN_PROGRESS', 'PENDING_REVIEW', 'CLOSED', 'REJECTED') NOT NULL DEFAULT 'OPEN'
+      `);
+    } catch (colErr) {}
+    try {
+      const [colFormAsli] = await connection.query(`SHOW COLUMNS FROM inspection_alerts LIKE 'formulir_asli'`);
+      if (colFormAsli.length === 0) {
+        await connection.query(`ALTER TABLE inspection_alerts ADD COLUMN formulir_asli VARCHAR(255) NULL AFTER lokasi_area`);
+      }
+    } catch (colErr) {}
+    try {
+      const [colDikirim] = await connection.query(`SHOW COLUMNS FROM inspection_alerts LIKE 'dikirim_oleh'`);
+      if (colDikirim.length === 0) {
+        await connection.query(`
+          ALTER TABLE inspection_alerts
+          ADD COLUMN dikirim_oleh VARCHAR(150) NULL AFTER diperbaiki_oleh,
+          ADD COLUMN tanggal_kirim DATETIME NULL AFTER dikirim_oleh,
+          ADD COLUMN catatan_pengiriman TEXT NULL AFTER tanggal_kirim
+        `);
+      }
+    } catch (colErr) {}
+
+    try {
+      await connection.query(`
+        CREATE TABLE IF NOT EXISTS form_templates (
+          id VARCHAR(100) PRIMARY KEY,
+          form_code VARCHAR(100) NOT NULL,
+          form_name VARCHAR(255) NOT NULL,
+          category VARCHAR(100) DEFAULT 'Inspeksi K3',
+          description TEXT NULL,
+          version VARCHAR(50) DEFAULT '1.0.0',
+          status ENUM('Draft', 'Aktif') NOT NULL DEFAULT 'Draft',
+          fields_schema LONGTEXT NOT NULL,
+          created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+          updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+          INDEX idx_status (status)
+        ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+      `);
       await syncAlertsToDatabase(connection);
       console.log('✓ inspection_alerts disinkronisasi.');
     } catch (sErr) {
@@ -1111,15 +1154,448 @@ function getItemCategory(itemName) {
 
 function getItemIcon(itemName) {
   const lower = itemName.toLowerCase();
-  if (lower.includes('harness')) return 'Shield';
+  if (lower.includes('harness')) return 'ShieldAlert';
   if (lower.includes('apar')) return 'Flame';
   if (lower.includes('eyewash')) return 'Eye';
   if (lower.includes('scba')) return 'Wind';
   if (lower.includes('p3k')) return 'HeartPulse';
   if (lower.includes('tandu') || lower.includes('stretcher')) return 'Activity';
   if (lower.includes('spill')) return 'Box';
-  if (lower.includes('oksigen')) return 'Activity';
+  if (lower.includes('oksigen')) return 'Cylinder';
   return 'AlertTriangle';
+}
+
+// ── HELPER ANALITIK DRILL-DOWN BERBASIS FORMULIR & PURE COMPONENTS ──
+
+// Helper pemetaan alert ke informasi formulir resmi atau dinamis
+function mapAlertToFormInfo(alert, formTemplates = []) {
+  const rawType = (alert.form_type || '').toLowerCase();
+  const rawOrig = (alert.formulir_asli || '').toLowerCase();
+  const rawComp = (alert.komponen_alat || '').toLowerCase();
+
+  // 1. Cek kecocokan dengan 9 formulir standar K3
+  if (rawType.includes('apar') || rawOrig.includes('apar') || rawComp.includes('apar') || rawType === 'apar_standar' || rawType === 'apar_hybrid') {
+    return {
+      key: 'apar',
+      name: 'APAR Inspection',
+      code: 'BMSD/13/FO/HSE/12/25',
+      category: 'Proteksi Kebakaran',
+      icon: 'Flame',
+      color: '#EF4444'
+    };
+  }
+  if (rawType.includes('apd') || rawOrig.includes('apd') || rawOrig.includes('ppe') || rawType.includes('ppe')) {
+    return {
+      key: 'apd',
+      name: 'PPE / APD Inspection',
+      code: 'BMSD/22/FO/HSE/01/26',
+      category: 'Keselamatan Kerja (K3)',
+      icon: 'ShieldAlert',
+      color: '#3B82F6'
+    };
+  }
+  if (rawType.includes('eyewash') || rawType.includes('shower') || rawOrig.includes('eyewash') || rawOrig.includes('shower')) {
+    return {
+      key: 'eyewash',
+      name: 'Eye Wash & Shower Inspection',
+      code: 'BMSD/44/FO/HSE/12/25',
+      category: 'Tanggap Darurat & Medis',
+      icon: 'Eye',
+      color: '#06B6D4'
+    };
+  }
+  if (rawType.includes('p3k') || rawType.includes('first aid') || rawType.includes('firstaid') || rawOrig.includes('p3k') || rawOrig.includes('first aid')) {
+    return {
+      key: 'firstaid',
+      name: 'First Aid Box Inspection',
+      code: 'BMSD/46/FO/HSE/04/25',
+      category: 'Medis & P3K',
+      icon: 'HeartPulse',
+      color: '#10B981'
+    };
+  }
+  if (rawType.includes('harness') || rawOrig.includes('harness') || rawComp.includes('harness') || rawType.includes('lanyard')) {
+    return {
+      key: 'harness',
+      name: 'Full Body Harness Inspection',
+      code: 'BMSD/17/FO/HSE/08/26',
+      category: 'Bekerja di Ketinggian',
+      icon: 'Shield',
+      color: '#F59E0B'
+    };
+  }
+  if (rawType.includes('oxigent') || rawType.includes('oksigen') || rawOrig.includes('oksigen') || rawOrig.includes('oxygen')) {
+    return {
+      key: 'oxigent',
+      name: 'Oxygen Inspection',
+      code: 'BMSD/47/FO/HSE/08/21',
+      category: 'Tanggap Darurat & Medis',
+      icon: 'Cylinder',
+      color: '#6366F1'
+    };
+  }
+  if (rawType.includes('scba') || rawType.includes('elsa') || rawOrig.includes('scba') || rawOrig.includes('elsa')) {
+    return {
+      key: 'scba',
+      name: 'SCBA Inspection',
+      code: 'BMSD/43/FO/HSE/06/25',
+      category: 'Tanggap Darurat H2S',
+      icon: 'Wind',
+      color: '#8B5CF6'
+    };
+  }
+  if (rawType.includes('spill') || rawOrig.includes('spill') || rawComp.includes('spill') || rawType.includes('absorbent')) {
+    return {
+      key: 'spillkit',
+      name: 'Spill Kit Inspection',
+      code: 'BMSD/48/FO/HSE/09/21',
+      category: 'Lingkungan & B3',
+      icon: 'Box',
+      color: '#EC4899'
+    };
+  }
+  if (rawType.includes('stretcher') || rawType.includes('tandu') || rawOrig.includes('stretcher') || rawOrig.includes('tandu')) {
+    return {
+      key: 'stretcher',
+      name: 'Stretcher Inspection',
+      code: 'BMSD/45/FO/HSE/06/20',
+      category: 'Tanggap Darurat & Medis',
+      icon: 'Activity',
+      color: '#F97316'
+    };
+  }
+
+  // 2. Cek kecocokan dengan Dynamic Form Templates buatan Admin
+  const matchTemplate = formTemplates.find(t => 
+    (t.id && (t.id === alert.form_type || t.id.toLowerCase() === rawType)) || 
+    (t.form_code && (t.form_code === alert.form_type || t.form_code.toLowerCase() === rawType)) ||
+    (t.form_name && (rawType.includes(t.form_name.toLowerCase()) || rawOrig.includes(t.form_name.toLowerCase())))
+  );
+  if (matchTemplate) {
+    // Jika berstatus Diarsipkan, abaikan agar tidak muncul sebagai orphan di analitik aktif
+    if (matchTemplate.status === 'Diarsipkan') {
+      return null;
+    }
+    return {
+      key: matchTemplate.id || matchTemplate.form_code,
+      name: matchTemplate.form_name || `Form ${matchTemplate.form_code}`,
+      code: matchTemplate.form_code || matchTemplate.id,
+      category: matchTemplate.category || 'Formulir Khusus HSE',
+      icon: 'FileText',
+      color: '#0EA5E9'
+    };
+  }
+
+  // Jika alert bertipe kode dokumen (misal BMSD/... atau frm-...) namun tidak ada template aktifnya, abaikan sebagai data yatim piatu / arsip
+  if (/^bmsd\//i.test(rawType) || /^frm-/i.test(rawType) || /^bmsd\//i.test(rawOrig)) {
+    return null;
+  }
+
+  // 3. Fallback jika formulir kustom lainnya yang valid
+  let cleanName = (alert.formulir_asli || alert.form_type || 'Formulir HSE').trim();
+  cleanName = cleanName.replace(/\s*\([^)]*\)$/, '').trim();
+  const slugKey = (alert.form_type || 'form_custom').toLowerCase().replace(/[^a-z0-9]/g, '_');
+  return {
+    key: slugKey,
+    name: cleanName.toLowerCase().startsWith('form') ? cleanName : `Formulir ${cleanName}`,
+    code: alert.form_type || 'FRM-HSE-CUSTOM',
+    category: 'Formulir Kustom HSE',
+    icon: 'FileText',
+    color: '#64748B'
+  };
+}
+
+// Helper pemecahan komponen murni berdasarkan koma & pembersihan unit
+function extractPureComponentNames(rawComponentStr) {
+  if (!rawComponentStr) return [];
+  let str = String(rawComponentStr).trim();
+
+  // Bersihkan unit di dalam tanda kurung di akhir jika ada, contoh: (Powder 9 Kg ABC #1), (Unit #1), dll.
+  if (/\([^)]+\)$/.test(str)) {
+    const withoutParen = str.replace(/\s*\([^)]+\)$/, '').trim();
+    if (withoutParen.length > 0) {
+      str = withoutParen;
+    }
+  }
+
+  // Normalisasi istilah teknis lama ke nama header kolom resmi
+  str = str.replace(/Safety Clamp\s*\/\s*Pengaman/gi, 'Pengaman Tabung');
+  str = str.replace(/Fisik Tabung/gi, 'Tabung');
+  str = str.replace(/\bAPD Personil\s*-\s*/gi, '');
+  str = str.replace(/\bAPD Personil\b/gi, 'APD');
+  str = str.replace(/^Kotak P3K\s*-\s*/gi, '');
+
+  // Pecah string berdasarkan koma agar setiap komponen terhitung mandiri
+  const parts = str.split(',').map(p => {
+    let part = p.trim();
+    // Tangani sisa kurung unit di dalam bagian (contoh: "Powder 9 Kg ABC #1 (HANDLE)")
+    const subMatch = part.match(/\(([^)]+)\)$/);
+    if (subMatch && subMatch[1] && subMatch[1].length < 25 && !subMatch[1].toLowerCase().includes('ml') && !subMatch[1].toLowerCase().includes('cm')) {
+      const inner = subMatch[1].trim();
+      if (/^(handle|hose|nozle|pengaman|pin|tabung|pressure|webbing|d-ring|buckle)/i.test(inner)) {
+        part = inner;
+      }
+    }
+    // Jika ada nomor seri / unit di awal atau kurung unit
+    part = part.replace(/^Powder \d+ Kg ABC\s*(#\d+)?\s*/i, '');
+    part = part.replace(/^Unit \d+\s*(#\d+)?\s*/i, '');
+    part = part.trim();
+
+    if (!part) return '';
+
+    // Title Case jika teks murni uppercase (contoh: "HANDLE" -> "Handle", "PRESSURE GAUGE" -> "Pressure Gauge")
+    if (part === part.toUpperCase() && part.length > 2 && !part.includes('/')) {
+      part = part.toLowerCase().replace(/(^|\s)\S/g, l => l.toUpperCase());
+    }
+    return part;
+  }).filter(p => p.length > 0);
+
+  return parts.length > 0 ? parts : [str];
+}
+
+// Helper agregasi analitik drill-down temuan rusak berbasis formulir
+function buildDefectsByFormAnalytics(periodAlerts, formTemplates = []) {
+  const formGroups = {};
+  
+  // 1. Inisialisasi seluruh 9 formulir standar K3 resmi
+  const STANDARD_MASTER_FORMS = [
+    { key: 'apar', code: 'BMSD/13/FO/HSE/12/25', name: 'APAR Inspection', category: 'Proteksi Kebakaran', icon: 'Flame', color: '#EF4444' },
+    { key: 'apd', code: 'BMSD/22/FO/HSE/01/26', name: 'PPE / APD Inspection', category: 'Keselamatan Kerja (K3)', icon: 'ShieldAlert', color: '#3B82F6' },
+    { key: 'eyewash', code: 'BMSD/44/FO/HSE/12/25', name: 'Eye Wash & Shower Inspection', category: 'Tanggap Darurat & Medis', icon: 'Eye', color: '#06B6D4' },
+    { key: 'firstaid', code: 'BMSD/46/FO/HSE/04/25', name: 'First Aid Box Inspection', category: 'Medis & P3K', icon: 'HeartPulse', color: '#10B981' },
+    { key: 'harness', code: 'BMSD/17/FO/HSE/08/26', name: 'Full Body Harness Inspection', category: 'Bekerja di Ketinggian', icon: 'Shield', color: '#F59E0B' },
+    { key: 'oxigent', code: 'BMSD/47/FO/HSE/08/21', name: 'Oxygen Inspection', category: 'Tanggap Darurat & Medis', icon: 'Cylinder', color: '#6366F1' },
+    { key: 'scba', code: 'BMSD/43/FO/HSE/06/25', name: 'SCBA Inspection', category: 'Tanggap Darurat H2S', icon: 'Wind', color: '#8B5CF6' },
+    { key: 'spillkit', code: 'BMSD/48/FO/HSE/09/21', name: 'Spill Kit Inspection', category: 'Lingkungan & B3', icon: 'Box', color: '#EC4899' },
+    { key: 'stretcher', code: 'BMSD/45/FO/HSE/06/20', name: 'Stretcher Inspection', category: 'Tanggap Darurat & Medis', icon: 'Activity', color: '#F97316' }
+  ];
+
+  STANDARD_MASTER_FORMS.forEach(f => {
+    formGroups[f.key] = {
+      formKey: f.key,
+      formName: f.name,
+      formCode: f.code,
+      category: f.category,
+      icon: f.icon,
+      color: f.color,
+      totalDefects: 0,
+      openCount: 0,
+      inProgressCount: 0,
+      pendingCount: 0,
+      closedCount: 0,
+      rejectedCount: 0,
+      componentCounts: {},
+      componentRigs: {},
+      alerts: []
+    };
+  });
+
+  // 2. Tambahkan seluruh formulir dinamis aktif buatan Admin dari form_templates
+  formTemplates.forEach(t => {
+    if (t.status === 'Diarsipkan') return;
+    const key = t.id || t.form_code || t.formCode;
+    if (!key) return;
+    const code = t.form_code || t.formCode || '';
+    const name = t.form_name || t.formTitle || `Form ${code}`;
+    const isAlreadyStandard = STANDARD_MASTER_FORMS.some(sf => sf.key === key || (code && sf.code === code));
+    if (!isAlreadyStandard && !formGroups[key]) {
+      formGroups[key] = {
+        formKey: key,
+        formName: name,
+        formCode: code,
+        category: t.category || 'Formulir Khusus HSE',
+        icon: 'FileText',
+        color: '#0EA5E9',
+        totalDefects: 0,
+        openCount: 0,
+        inProgressCount: 0,
+        pendingCount: 0,
+        closedCount: 0,
+        rejectedCount: 0,
+        componentCounts: {},
+        componentRigs: {},
+        alerts: []
+      };
+    }
+  });
+
+  // 3. Saring hanya temuan dari formulir yang sah (termasuk form arsip jika memiliki temuan historis)
+  const validAlerts = periodAlerts.filter(alert => mapAlertToFormInfo(alert, formTemplates) !== null);
+  const totalAllAlerts = validAlerts.length;
+
+  validAlerts.forEach(alert => {
+    const formInfo = mapAlertToFormInfo(alert, formTemplates);
+    if (!formInfo) return;
+
+    if (!formGroups[formInfo.key]) {
+      formGroups[formInfo.key] = {
+        formKey: formInfo.key,
+        formName: formInfo.name,
+        formCode: formInfo.code || '',
+        category: formInfo.category,
+        icon: formInfo.icon,
+        color: formInfo.color,
+        totalDefects: 0,
+        openCount: 0,
+        inProgressCount: 0,
+        pendingCount: 0,
+        closedCount: 0,
+        rejectedCount: 0,
+        componentCounts: {},
+        componentRigs: {},
+        alerts: []
+      };
+    }
+
+    const grp = formGroups[formInfo.key];
+    grp.totalDefects += 1;
+
+    // Klasifikasi status alert
+    const st = (alert.status_alert || 'OPEN').toUpperCase();
+    if (st === 'OPEN') grp.openCount += 1;
+    else if (st === 'IN_PROGRESS') grp.inProgressCount += 1;
+    else if (st === 'PENDING_REVIEW') grp.pendingCount += 1;
+    else if (st === 'CLOSED') grp.closedCount += 1;
+    else if (st === 'REJECTED') grp.rejectedCount += 1;
+    else grp.openCount += 1;
+
+    // Pecah komponen murni
+    const rawComp = alert.komponen_alat || alert.komponenAlat || '';
+    const compParts = extractPureComponentNames(rawComp);
+    const rigName = alert.rig_no || alert.rigNo || 'Rig';
+
+    compParts.forEach(comp => {
+      grp.componentCounts[comp] = (grp.componentCounts[comp] || 0) + 1;
+      if (!grp.componentRigs[comp]) {
+        grp.componentRigs[comp] = {};
+      }
+      grp.componentRigs[comp][rigName] = (grp.componentRigs[comp][rigName] || 0) + 1;
+    });
+
+    const tgl = alert.tanggal ? String(alert.tanggal).slice(0, 10) : (alert.created_at ? String(alert.created_at).slice(0, 10) : '');
+    let month = alert.month;
+    let year = alert.year;
+    if ((!month || !year) && tgl && tgl.includes('-')) {
+      const p = tgl.split('-');
+      year = parseInt(p[0], 10);
+      month = parseInt(p[1], 10);
+    }
+
+    grp.alerts.push({
+      id: alert.id,
+      rigNo: rigName,
+      rig_name: rigName,
+      tanggal: tgl,
+      created_at: alert.created_at || tgl,
+      inspection_date: tgl,
+      month: month || null,
+      year: year || null,
+      formKey: formInfo.key,
+      form_type: alert.form_type || formInfo.key,
+      form_code: formInfo.code || '',
+      komponenAlat: compParts.join(', ') || rawComp,
+      componentParts: compParts,
+      catatanTeknisi: alert.catatan_temuan || alert.catatanTeknisi || alert.remarks || '-',
+      remarks: alert.catatan_temuan || alert.catatanTeknisi || alert.remarks || '-',
+      lokasiArea: alert.lokasi_area || alert.lokasiArea || 'Area Rig Operasional',
+      formulirAsli: alert.formulir_asli || alert.formulirAsli || formInfo.name,
+      formulir_asli: alert.formulir_asli || alert.formulirAsli || formInfo.name,
+      statusAlert: st,
+      status: st,
+      kondisi: alert.kondisi || 'Rusak'
+    });
+  });
+
+  const result = Object.values(formGroups).map(grp => {
+    const totalCompCount = Object.values(grp.componentCounts).reduce((a, b) => a + b, 0);
+    const components = Object.entries(grp.componentCounts)
+      .map(([name, count]) => {
+        const rigMap = grp.componentRigs[name] || {};
+        const rigs = Object.entries(rigMap)
+          .map(([rig_name, rig_count]) => ({
+            rig_name,
+            count: rig_count,
+            label: rig_count > 1 ? `${rig_name} (${rig_count})` : rig_name
+          }))
+          .sort((a, b) => b.count - a.count);
+
+        return {
+          componentName: name,
+          count,
+          percentage: totalCompCount > 0 ? Math.round((count / totalCompCount) * 100) : 0,
+          rigs,
+          affected_rigs_count: rigs.length,
+          rigNames: rigs.map(r => r.label)
+        };
+      })
+      .sort((a, b) => b.count - a.count);
+
+    const affectedRigCounts = {};
+    grp.alerts.forEach(a => {
+      const r = a.rig_name || a.rigNo || 'Rig';
+      affectedRigCounts[r] = (affectedRigCounts[r] || 0) + 1;
+    });
+
+    const affected_rigs_detail = Object.entries(affectedRigCounts)
+      .map(([rig_name, count]) => ({
+        rig_name,
+        count,
+        label: count > 1 ? `${rig_name} (${count})` : rig_name
+      }))
+      .sort((a, b) => b.count - a.count);
+
+    const affected_rigs = affected_rigs_detail.map(r => r.label);
+    const affectedRigsSet = new Set(Object.keys(affectedRigCounts));
+    const openCases = grp.openCount + grp.inProgressCount;
+
+    const top_components = components.slice(0, 3).map(c => ({
+      name: c.componentName,
+      count: c.count
+    }));
+    const top_component_names = top_components.map(c => c.name);
+
+    return {
+      formKey: grp.formKey,
+      formName: grp.formName,
+      formCode: grp.formCode,
+      category: grp.category,
+      icon: grp.icon,
+      color: grp.color,
+      totalDefects: grp.totalDefects,
+      total_cases: grp.totalDefects,
+      openCount: openCases,
+      open_cases: openCases,
+      pendingCount: grp.pendingCount,
+      closedCount: grp.closedCount,
+      closed_cases: grp.closedCount,
+      rejectedCount: grp.rejectedCount,
+      activeCount: openCases + grp.pendingCount + grp.rejectedCount,
+      affected_rigs_count: affectedRigsSet.size,
+      affected_rigs: affected_rigs,
+      affected_rigs_names: Array.from(affectedRigsSet),
+      affected_rigs_detail: affected_rigs_detail,
+      top_components: top_components,
+      top_component_names: top_component_names,
+      topComponent: top_components[0]?.name || 'Nihil',
+      percentage: totalAllAlerts > 0 ? Math.round((grp.totalDefects / totalAllAlerts) * 100) : 0,
+      resolveRate: grp.totalDefects > 0 ? Math.round((grp.closedCount / grp.totalDefects) * 100) : 0,
+      components,
+      alerts: grp.alerts
+    };
+  }).sort((a, b) => {
+    // 1. Urutkan berdasarkan total kasus temuan terbanyak di paling atas
+    if (b.total_cases !== a.total_cases) {
+      return b.total_cases - a.total_cases;
+    }
+    // 2. Jika total sama, prioritaskan open_cases terbanyak
+    if (b.open_cases !== a.open_cases) {
+      return b.open_cases - a.open_cases;
+    }
+    // 3. Jika sama, urutkan berdasarkan abjad nama formulir
+    return a.formName.localeCompare(b.formName);
+  });
+
+  return result;
 }
 
 // ── 6.5 ENDPOINT ANALYTICS & EXECUTIVE INTELLIGENCE PER PERIODE ──
@@ -1129,6 +1605,7 @@ app.get('/api/analytics', async (req, res) => {
     let selectedMonth = parseInt(req.query.month, 10);
     let selectedYear = parseInt(req.query.year, 10);
     const periodQuery = req.query.period;
+    const rigFilter = req.query.rig || req.query.rig_no;
 
     if (periodQuery && periodQuery.includes('-')) {
       const parts = periodQuery.split('-');
@@ -1145,7 +1622,7 @@ app.get('/api/analytics', async (req, res) => {
     const periodStr = `${selectedYear}-${monthStr}`;
     const monthPattern = `${periodStr}%`;
 
-    // 1. Ambil jumlah Rig terdaftar aktif (tidak diarsipkan)
+    // 1. Ambil daftar Rig aktif dinamis dari database users
     const [rigUsers] = await pool.query(`
       SELECT DISTINCT rig_name 
       FROM users 
@@ -1154,19 +1631,28 @@ app.get('/api/analytics', async (req, res) => {
         AND rig_name != ''
         AND (status IS NULL OR status = 'active' OR status != 'inactive')
         AND (is_archived = 0 OR is_archived IS NULL)
+      ORDER BY rig_name ASC
     `);
-    const totalRigs = rigUsers.length > 0 ? rigUsers.length : ALL_RIGS.length;
+    const availableRigs = rigUsers.length > 0 ? rigUsers.map(r => r.rig_name) : ALL_RIGS;
+    const isSingleRig = Boolean(rigFilter && rigFilter !== 'ALL');
+    const totalRigs = isSingleRig ? 1 : availableRigs.length;
     const totalWajib = totalRigs * 9; // 9 formulir HSE per Rig per bulan
 
-    // 2. Ambil data inspeksi untuk periode yang dipilih
-    const [inspections] = await pool.query(`
+    // 2. Ambil data inspeksi untuk periode yang dipilih (sinkron dengan filter Rig)
+    let inspSql = `
       SELECT id, form_type, rig_no, tanggal, status, hfo_name, tool_pusher_name, form_data, created_at, updated_at
       FROM inspections
-      WHERE period = ? 
+      WHERE (period = ? 
          OR tanggal LIKE ? 
-         OR ((period IS NULL OR period = '') AND (YEAR(created_at) = ? AND MONTH(created_at) = ?))
-      ORDER BY updated_at DESC, created_at DESC
-    `, [periodStr, monthPattern, selectedYear, selectedMonth]);
+         OR ((period IS NULL OR period = '') AND (YEAR(created_at) = ? AND MONTH(created_at) = ?)))
+    `;
+    const inspParams = [periodStr, monthPattern, selectedYear, selectedMonth];
+    if (isSingleRig) {
+      inspSql += ' AND UPPER(rig_no) = UPPER(?)';
+      inspParams.push(rigFilter);
+    }
+    inspSql += ' ORDER BY updated_at DESC, created_at DESC';
+    const [inspections] = await pool.query(inspSql, inspParams);
 
     // 3. Klasifikasi status penyelesaian
     const submittedList = inspections.filter(i => i.status === 'submitted');
@@ -1179,21 +1665,39 @@ app.get('/api/analytics', async (req, res) => {
       { name: 'Belum Selesai (Pending/Draft)', value: pendingCount, color: '#94A3B8' }
     ];
 
-    // 4. Ambil temuan alat rusak (inspection_alerts) pada periode ini
-    const [alerts] = await pool.query(`
-      SELECT id, rig_no, form_type, komponen_alat, kondisi, catatan_temuan, tanggal, status_alert, created_at
+    // 4. Ambil temuan alat rusak (inspection_alerts) pada periode ini (sinkron filter Rig)
+    let alertsSql = `
+      SELECT id, inspection_id, rig_no, form_type, komponen_alat, kondisi, catatan_temuan, lokasi_area, formulir_asli, tanggal, status_alert, created_at, updated_at
       FROM inspection_alerts
-      WHERE tanggal LIKE ? 
-         OR (YEAR(created_at) = ? AND MONTH(created_at) = ?)
-    `, [monthPattern, selectedYear, selectedMonth]);
+      WHERE (tanggal LIKE ? OR (YEAR(created_at) = ? AND MONTH(created_at) = ?))
+    `;
+    const alertsParams = [monthPattern, selectedYear, selectedMonth];
+    if (isSingleRig) {
+      alertsSql += ' AND UPPER(rig_no) = UPPER(?)';
+      alertsParams.push(rigFilter);
+    }
+    const [alerts] = await pool.query(alertsSql, alertsParams);
 
     // Jika inspection_alerts untuk periode ini belum ada namun ada data inspections, ambil alert langsung dari form_data
     let periodAlerts = alerts;
     if (periodAlerts.length === 0 && inspections.length > 0) {
       periodAlerts = extractAlertsFromInspections(inspections);
+      if (isSingleRig) {
+        periodAlerts = periodAlerts.filter(a => (a.rig_no || a.rigNo || '').toUpperCase() === rigFilter.toUpperCase());
+      }
     }
 
     const temuanRusakCount = periodAlerts.length;
+
+    // Ambil template formulir dinamis aktif untuk sinkronisasi nama form buatan admin
+    let formTemplates = [];
+    try {
+      const [tmplRows] = await pool.query("SELECT id, form_code, form_name, category, status FROM form_templates");
+      formTemplates = tmplRows || [];
+    } catch (tErr) {}
+
+    // Hitung analitik drill-down temuan rusak berbasis formulir & komponen murni
+    const defectsByForm = buildDefectsByFormAnalytics(periodAlerts, formTemplates);
 
     // Hitung temuan rusak per Rig (Top 5 Defect Rigs)
     const rigDefectsMap = {};
@@ -1336,6 +1840,8 @@ app.get('/api/analytics', async (req, res) => {
         periodLabel,
         selectedYear,
         selectedMonth,
+        selectedRig: rigFilter || 'ALL',
+        availableRigs,
         totalRigs,
         totalWajib,
         submittedCount,
@@ -1347,6 +1853,7 @@ app.get('/api/analytics', async (req, res) => {
         topDefectRigs,
         topPerformers,
         topDefectiveItems,
+        defectsByForm,
         weeklyTrends
       }
     });
@@ -1359,13 +1866,14 @@ app.get('/api/analytics', async (req, res) => {
   }
 });
 
-// ── 6.6 ENDPOINT TOP DEFECTS (BARANG SERING RUSAK) ───────────────
-app.get('/api/analytics/top-defects', async (req, res) => {
+// ── 6.6 ENDPOINT DRILL-DOWN ANALYTICS TEMUAN RUSAK BERBASIS FORMULIR ──
+app.get('/api/analytics/defects-by-form', async (req, res) => {
   try {
     const now = new Date();
     let selectedMonth = parseInt(req.query.month, 10);
     let selectedYear = parseInt(req.query.year, 10);
     const periodQuery = req.query.period;
+    const rigFilter = req.query.rig || req.query.rig_no;
 
     if (periodQuery && periodQuery.includes('-')) {
       const parts = periodQuery.split('-');
@@ -1382,28 +1890,202 @@ app.get('/api/analytics/top-defects', async (req, res) => {
     const periodStr = `${selectedYear}-${monthStr}`;
     const monthPattern = `${periodStr}%`;
 
-    const [alerts] = await pool.query(`
-      SELECT id, rig_no, form_type, komponen_alat, kondisi, catatan_temuan, tanggal, status_alert, created_at
-      FROM inspection_alerts
-      WHERE tanggal LIKE ? 
-         OR (YEAR(created_at) = ? AND MONTH(created_at) = ?)
-    `, [monthPattern, selectedYear, selectedMonth]);
+    // 1. Ambil daftar Rig aktif dinamis dari database users
+    let availableRigs = ALL_RIGS;
+    try {
+      const [rigUsers] = await pool.query(`
+        SELECT DISTINCT rig_name 
+        FROM users 
+        WHERE (role = 'karyawan' OR role = 'rig') 
+          AND rig_name IS NOT NULL 
+          AND rig_name != ''
+          AND (status IS NULL OR status = 'active' OR status != 'inactive')
+          AND (is_archived = 0 OR is_archived IS NULL)
+        ORDER BY rig_name ASC
+      `);
+      if (rigUsers.length > 0) {
+        availableRigs = rigUsers.map(r => r.rig_name);
+      }
+    } catch (rErr) {}
 
+    let sql = `
+      SELECT id, inspection_id, rig_no, form_type, komponen_alat, kondisi, catatan_temuan, lokasi_area, formulir_asli, tanggal, status_alert, created_at, updated_at
+      FROM inspection_alerts
+      WHERE (tanggal LIKE ? OR (YEAR(created_at) = ? AND MONTH(created_at) = ?))
+    `;
+    const params = [monthPattern, selectedYear, selectedMonth];
+
+    if (rigFilter && rigFilter !== 'ALL') {
+      sql += ' AND UPPER(rig_no) = UPPER(?)';
+      params.push(rigFilter);
+    }
+
+    const [alerts] = await pool.query(sql, params);
     let periodAlerts = alerts;
+
     if (periodAlerts.length === 0) {
-      const [inspections] = await pool.query(`
+      let inspSql = `
         SELECT id, form_type, rig_no, tanggal, status, hfo_name, tool_pusher_name, form_data, created_at, updated_at
         FROM inspections
-        WHERE period = ? 
-           OR tanggal LIKE ? 
-           OR ((period IS NULL OR period = '') AND (YEAR(created_at) = ? AND MONTH(created_at) = ?))
-        ORDER BY updated_at DESC, created_at DESC
-      `, [periodStr, monthPattern, selectedYear, selectedMonth]);
-
+        WHERE (period = ? OR tanggal LIKE ? OR ((period IS NULL OR period = '') AND (YEAR(created_at) = ? AND MONTH(created_at) = ?)))
+      `;
+      const inspParams = [periodStr, monthPattern, selectedYear, selectedMonth];
+      if (rigFilter && rigFilter !== 'ALL') {
+        inspSql += ' AND UPPER(rig_no) = UPPER(?)';
+        inspParams.push(rigFilter);
+      }
+      const [inspections] = await pool.query(inspSql, inspParams);
       if (inspections.length > 0) {
         periodAlerts = extractAlertsFromInspections(inspections);
       }
     }
+
+    let formTemplates = [];
+    try {
+      const [tmplRows] = await pool.query("SELECT id, form_code, form_name, category, status FROM form_templates");
+      formTemplates = tmplRows || [];
+    } catch (tErr) {}
+
+    const defectsByForm = buildDefectsByFormAnalytics(periodAlerts, formTemplates);
+
+    return res.json({
+      success: true,
+      period: periodStr,
+      selectedRig: rigFilter || 'ALL',
+      availableRigs,
+      totalDefects: periodAlerts.length,
+      data: defectsByForm
+    });
+  } catch (err) {
+    console.error('Error in /api/analytics/defects-by-form:', err);
+    return res.status(500).json({ success: false, message: 'Gagal mengambil data analitik temuan per formulir: ' + err.message });
+  }
+});
+
+app.get('/api/analytics/defects-by-form/:formKey', async (req, res) => {
+  try {
+    const { formKey } = req.params;
+    const now = new Date();
+    let selectedMonth = parseInt(req.query.month, 10);
+    let selectedYear = parseInt(req.query.year, 10);
+    const periodQuery = req.query.period;
+    const rigFilter = req.query.rig_no;
+
+    if (periodQuery && periodQuery.includes('-')) {
+      const parts = periodQuery.split('-');
+      const y = parseInt(parts[0], 10);
+      const m = parseInt(parts[1], 10);
+      if (!isNaN(y) && y >= 2000) selectedYear = y;
+      if (!isNaN(m) && m >= 1 && m <= 12) selectedMonth = m;
+    }
+
+    if (!selectedMonth || isNaN(selectedMonth)) selectedMonth = now.getMonth() + 1;
+    if (!selectedYear || isNaN(selectedYear)) selectedYear = now.getFullYear();
+
+    const monthStr = String(selectedMonth).padStart(2, '0');
+    const periodStr = `${selectedYear}-${monthStr}`;
+    const monthPattern = `${periodStr}%`;
+
+    let sql = `
+      SELECT id, inspection_id, rig_no, form_type, komponen_alat, kondisi, catatan_temuan, lokasi_area, formulir_asli, tanggal, status_alert, created_at, updated_at
+      FROM inspection_alerts
+      WHERE (tanggal LIKE ? OR (YEAR(created_at) = ? AND MONTH(created_at) = ?))
+    `;
+    const params = [monthPattern, selectedYear, selectedMonth];
+
+    if (rigFilter && rigFilter !== 'ALL') {
+      sql += ' AND UPPER(rig_no) = UPPER(?)';
+      params.push(rigFilter);
+    }
+
+    const [alerts] = await pool.query(sql, params);
+    let formTemplates = [];
+    try {
+      const [tmplRows] = await pool.query("SELECT id, form_code, form_name, category, status FROM form_templates");
+      formTemplates = tmplRows || [];
+    } catch (tErr) {}
+
+    const allForms = buildDefectsByFormAnalytics(alerts, formTemplates);
+    const match = allForms.find(f => f.formKey.toLowerCase() === formKey.toLowerCase());
+
+    if (!match) {
+      return res.status(404).json({ success: false, message: `Formulir ${formKey} tidak memiliki temuan pada periode ${periodStr}` });
+    }
+
+    return res.json({
+      success: true,
+      period: periodStr,
+      form: match
+    });
+  } catch (err) {
+    console.error('Error in /api/analytics/defects-by-form/:formKey:', err);
+    return res.status(500).json({ success: false, message: 'Gagal mengambil detail form analitik: ' + err.message });
+  }
+});
+
+// ── 6.7 ENDPOINT TOP DEFECTS (BARANG SERING RUSAK - BACKWARD COMPATIBLE) ──
+app.get('/api/analytics/top-defects', async (req, res) => {
+  try {
+    const now = new Date();
+    let selectedMonth = parseInt(req.query.month, 10);
+    let selectedYear = parseInt(req.query.year, 10);
+    const periodQuery = req.query.period;
+    const rigFilter = req.query.rig_no;
+
+    if (periodQuery && periodQuery.includes('-')) {
+      const parts = periodQuery.split('-');
+      const y = parseInt(parts[0], 10);
+      const m = parseInt(parts[1], 10);
+      if (!isNaN(y) && y >= 2000) selectedYear = y;
+      if (!isNaN(m) && m >= 1 && m <= 12) selectedMonth = m;
+    }
+
+    if (!selectedMonth || isNaN(selectedMonth)) selectedMonth = now.getMonth() + 1;
+    if (!selectedYear || isNaN(selectedYear)) selectedYear = now.getFullYear();
+
+    const monthStr = String(selectedMonth).padStart(2, '0');
+    const periodStr = `${selectedYear}-${monthStr}`;
+    const monthPattern = `${periodStr}%`;
+
+    let sql = `
+      SELECT id, inspection_id, rig_no, form_type, komponen_alat, kondisi, catatan_temuan, lokasi_area, formulir_asli, tanggal, status_alert, created_at, updated_at
+      FROM inspection_alerts
+      WHERE (tanggal LIKE ? OR (YEAR(created_at) = ? AND MONTH(created_at) = ?))
+    `;
+    const params = [monthPattern, selectedYear, selectedMonth];
+
+    if (rigFilter && rigFilter !== 'ALL') {
+      sql += ' AND UPPER(rig_no) = UPPER(?)';
+      params.push(rigFilter);
+    }
+
+    const [alerts] = await pool.query(sql, params);
+    let periodAlerts = alerts;
+
+    if (periodAlerts.length === 0) {
+      let inspSql = `
+        SELECT id, form_type, rig_no, tanggal, status, hfo_name, tool_pusher_name, form_data, created_at, updated_at
+        FROM inspections
+        WHERE (period = ? OR tanggal LIKE ? OR ((period IS NULL OR period = '') AND (YEAR(created_at) = ? AND MONTH(created_at) = ?)))
+      `;
+      const inspParams = [periodStr, monthPattern, selectedYear, selectedMonth];
+      if (rigFilter && rigFilter !== 'ALL') {
+        inspSql += ' AND UPPER(rig_no) = UPPER(?)';
+        inspParams.push(rigFilter);
+      }
+      const [inspections] = await pool.query(inspSql, inspParams);
+      if (inspections.length > 0) {
+        periodAlerts = extractAlertsFromInspections(inspections);
+      }
+    }
+
+    let formTemplates = [];
+    try {
+      const [tmplRows] = await pool.query("SELECT id, form_code, form_name, category, status FROM form_templates");
+      formTemplates = tmplRows || [];
+    } catch (tErr) {}
+
+    const defectsByForm = buildDefectsByFormAnalytics(periodAlerts, formTemplates);
 
     const itemDefectsMap = {};
     periodAlerts.forEach(a => {
@@ -1434,6 +2116,7 @@ app.get('/api/analytics/top-defects', async (req, res) => {
     return res.json({
       success: true,
       data: topDefects,
+      defectsByForm,
       period: periodStr,
       totalDefects: totalAllItemDefects
     });
@@ -1442,6 +2125,64 @@ app.get('/api/analytics/top-defects', async (req, res) => {
     return res.status(500).json({ success: false, message: 'Gagal mengambil data top-defects: ' + err.message });
   }
 });
+
+// ── HELPER: AMBIL SEMUA MASTER FORM AKTIF DARI DATABASE FORM BUILDER (100% DINAMIS) ──
+async function getCombinedFormDefinitions() {
+  const iconMapping = {
+    apar: 'Flame',
+    apd: 'ShieldAlert',
+    eyewash: 'Eye',
+    firstaid: 'HeartPulse',
+    harness: 'Shield',
+    oxigent: 'Cylinder',
+    scba: 'Wind',
+    spillkit: 'Box',
+    stretcher: 'Activity'
+  };
+
+  let customDefinitions = [];
+  try {
+    const [rows] = await pool.query("SELECT * FROM form_templates WHERE status = 'Aktif' ORDER BY created_at ASC");
+    if (rows && rows.length > 0) {
+      customDefinitions = rows
+        .filter(t => !['apar', 'apd', 'eyewash', 'firstaid', 'harness', 'oxigent', 'scba', 'spillkit', 'stretcher'].includes(t.id))
+        .map(t => {
+          const code = t.form_code || t.id;
+          const slug = t.id;
+
+          let parsed = null;
+          try {
+            parsed = typeof t.fields_schema === 'string' ? JSON.parse(t.fields_schema) : (t.fields_schema || []);
+          } catch (e) {}
+          const isObj = parsed && !Array.isArray(parsed) && typeof parsed === 'object';
+          const fields = isObj ? (parsed.fields || parsed.rows || []) : (Array.isArray(parsed) ? parsed : []);
+          const layoutType = isObj ? (parsed.layout_type || 'standard_list') : 'standard_list';
+
+          return {
+            id: slug,
+            template_id: t.id,
+            form_code: code,
+            title: t.form_name || 'Formulir HSE',
+            docNo: code,
+            icon: iconMapping[t.id] || 'FileCheck2',
+            is_dynamic: true,
+            layout_type: layoutType,
+            matrix_config: isObj ? parsed.matrix_config : null,
+            columns: isObj ? (parsed.columns || []) : [],
+            rows: isObj ? (parsed.rows || []) : [],
+            category: t.category || 'Inspeksi K3',
+            fields: fields,
+            matchers: [t.form_code?.toLowerCase(), t.form_name?.toLowerCase(), slug].filter(Boolean)
+          };
+        });
+    }
+  } catch (err) {
+    console.warn('Warning fetching active form templates for overview:', err.message);
+  }
+
+  // Gabungkan 9 formulir standar baku PT Besmindo + formulir kustom baru aktif
+  return [...FORM_DEFINITIONS, ...customDefinitions];
+}
 
 // ── 7. ENDPOINT OVERVIEW STATUS INSPEKSI (DASHBOARD & REKAP) ──────
 app.get('/api/inspections/overview', async (req, res) => {
@@ -1458,6 +2199,7 @@ app.get('/api/inspections/overview', async (req, res) => {
     if (!selectedYear || isNaN(selectedYear)) selectedYear = now.getFullYear();
     const monthStr = String(selectedMonth).padStart(2, '0');
     const periodStr = `${selectedYear}-${monthStr}`;
+    const combinedFormDefs = await getCombinedFormDefinitions();
 
     const monthPattern = `${periodStr}%`;
     const [rows] = await pool.query(`
@@ -1492,7 +2234,7 @@ app.get('/api/inspections/overview', async (req, res) => {
         return rowRig === normRig || rowRig.endsWith(normRig) || normRig.endsWith(rowRig);
       });
 
-      const formsStatus = FORM_DEFINITIONS.map(fDef => {
+      const formsStatus = combinedFormDefs.map(fDef => {
         let match;
         if (fDef.id === 'apar') {
           const aparRows = rigInspections.filter(insp => {
@@ -1506,6 +2248,15 @@ app.get('/api/inspections/overview', async (req, res) => {
             return ft.includes('eyewash') || ft.includes('shower') || ft === 'eyewash_standar' || ft === 'eyewash_hybrid';
           });
           match = ewRows.find(r => r.status === 'submitted') || ewRows.find(r => r.status === 'draft') || ewRows[0];
+        } else if (fDef.is_dynamic) {
+          match = rigInspections.find(insp => {
+            const ft = (insp.form_type || '').toLowerCase();
+            const fc = (insp.form_code || '').toLowerCase();
+            return fc === fDef.form_code?.toLowerCase() ||
+                   ft === fDef.form_code?.toLowerCase() ||
+                   ft === fDef.id ||
+                   (fDef.matchers && fDef.matchers.some(m => ft.includes(m)));
+          });
         } else {
           match = rigInspections.find(insp => matchForm(insp.form_type) === fDef.id);
         }
@@ -1521,9 +2272,12 @@ app.get('/api/inspections/overview', async (req, res) => {
 
         return {
           form_id: fDef.id,
+          form_code: fDef.form_code || fDef.docNo,
+          template_id: fDef.template_id || null,
           title: fDef.title,
-          doc_no: fDef.docNo,
-          icon: fDef.icon,
+          doc_no: fDef.docNo || fDef.form_code,
+          icon: fDef.icon || 'FileCheck2',
+          is_dynamic: Boolean(fDef.is_dynamic),
           status: status,
           status_laporan: statusLaporan,
           catatan_admin: catatanAdmin,
@@ -1539,7 +2293,7 @@ app.get('/api/inspections/overview', async (req, res) => {
       const submittedCount = formsStatus.filter(f => f.status === 'submitted').length;
       const draftCount = formsStatus.filter(f => f.status === 'draft').length;
       const notStartedCount = formsStatus.filter(f => f.status === 'not_started').length;
-      const totalForms = FORM_DEFINITIONS.length;
+      const totalForms = combinedFormDefs.length;
 
       return {
         rig_name: rigName,
@@ -1561,7 +2315,7 @@ app.get('/api/inspections/overview', async (req, res) => {
     const pendingRigs = totalRigs - completedRigs;
     const totalFormsSubmitted = rigMatrix.reduce((acc, r) => acc + r.submitted_count, 0);
     const totalFormsDraft = rigMatrix.reduce((acc, r) => acc + r.draft_count, 0);
-    const totalFormsExpected = totalRigs * FORM_DEFINITIONS.length;
+    const totalFormsExpected = totalRigs * combinedFormDefs.length;
 
     res.json({
       success: true,
@@ -1582,7 +2336,7 @@ app.get('/api/inspections/overview', async (req, res) => {
         total_forms_draft: totalFormsDraft,
         overall_percentage: Math.round((totalFormsSubmitted / totalFormsExpected) * 100)
       },
-      form_definitions: FORM_DEFINITIONS,
+      form_definitions: combinedFormDefs,
       rigs: rigMatrix
     });
   } catch (err) {
@@ -1613,6 +2367,7 @@ app.get('/api/inspections/overview/:rig_name', async (req, res) => {
 
     const normRig = normalizeRig(rig_name);
     const monthPattern = `${periodStr}%`;
+    const combinedFormDefs = await getCombinedFormDefinitions();
 
     const [rows] = await pool.query(`
       SELECT id, form_type, form_code, rig_no, period, tanggal, lokasi, status_rig, rekomendasi, hfo_name, tool_pusher_name, status, status_laporan, catatan_admin, created_at, updated_at
@@ -1628,7 +2383,7 @@ app.get('/api/inspections/overview/:rig_name', async (req, res) => {
       return rowRig === normRig || rowRig.endsWith(normRig) || normRig.endsWith(rowRig);
     });
 
-    const formsStatus = FORM_DEFINITIONS.map(fDef => {
+    const formsStatus = combinedFormDefs.map(fDef => {
       let match;
       if (fDef.id === 'apar') {
         const aparRows = rigInspections.filter(insp => {
@@ -1642,6 +2397,15 @@ app.get('/api/inspections/overview/:rig_name', async (req, res) => {
           return ft.includes('eyewash') || ft.includes('shower') || ft === 'eyewash_standar' || ft === 'eyewash_hybrid';
         });
         match = ewRows.find(r => r.status === 'submitted') || ewRows.find(r => r.status === 'draft') || ewRows[0];
+      } else if (fDef.is_dynamic) {
+        match = rigInspections.find(insp => {
+          const ft = (insp.form_type || '').toLowerCase();
+          const fc = (insp.form_code || '').toLowerCase();
+          return fc === fDef.form_code?.toLowerCase() ||
+                 ft === fDef.form_code?.toLowerCase() ||
+                 ft === fDef.id ||
+                 (fDef.matchers && fDef.matchers.some(m => ft.includes(m)));
+        });
       } else {
         match = rigInspections.find(insp => matchForm(insp.form_type) === fDef.id);
       }
@@ -1657,9 +2421,12 @@ app.get('/api/inspections/overview/:rig_name', async (req, res) => {
 
       return {
         form_id: fDef.id,
+        form_code: fDef.form_code || fDef.docNo,
+        template_id: fDef.template_id || null,
         title: fDef.title,
-        doc_no: fDef.docNo,
-        icon: fDef.icon,
+        doc_no: fDef.docNo || fDef.form_code,
+        icon: fDef.icon || 'FileCheck2',
+        is_dynamic: Boolean(fDef.is_dynamic),
         status: status,
         status_laporan: statusLaporan,
         catatan_admin: catatanAdmin,
@@ -1675,7 +2442,7 @@ app.get('/api/inspections/overview/:rig_name', async (req, res) => {
     const submittedCount = formsStatus.filter(f => f.status === 'submitted').length;
     const draftCount = formsStatus.filter(f => f.status === 'draft').length;
     const notStartedCount = formsStatus.filter(f => f.status === 'not_started').length;
-    const totalForms = FORM_DEFINITIONS.length;
+    const totalForms = combinedFormDefs.length;
 
     res.json({
       success: true,
@@ -1745,6 +2512,15 @@ app.get('/api/inspections/latest', async (req, res) => {
       const rigMatch = rowRig === normRig || rowRig.endsWith(normRig) || normRig.endsWith(rowRig);
       if (!rigMatch) return false;
 
+      const qFc = (req.query.form_code || '').toLowerCase();
+      const qFid = (form_id || '').toLowerCase();
+      const qFt = (form_type || '').toLowerCase();
+      const rowFc = (row.form_code || '').toLowerCase();
+      const rowFt = (row.form_type || '').toLowerCase();
+      if (qFc && rowFc === qFc) return true;
+      if (qFid && (rowFc === qFid || rowFt === qFid)) return true;
+      if (qFt && (rowFc === qFt || rowFt === qFt)) return true;
+
       if (form_id) {
         if (form_id === 'apar_standar') {
           return row.form_type === 'apar_standar' || row.form_type === 'apar' || row.form_type === 'APAR Inspection';
@@ -1804,6 +2580,140 @@ app.get('/api/inspections/latest', async (req, res) => {
 });
 
 // ── 8.1 FUNGSI EKSTRAKSI & SINKRONISASI ALERT TEMUAN KE DATABASE ──
+const ALERT_BAD_VALUES = new Set([
+  'x', '✕', '✗', '×', 'bad', 'no', 'rusak', 'kadaluarsa', 'expired', 'kurang', 'habis',
+  'fail', 'tidak', 'tidak baik', 'rusak berat', 'bocor', 'pecah', 'patah', 'hilang', 'afkir',
+  'kurang baik', 'turun', 'sobek', 'berkarat', 'macet', 'mampet'
+]);
+
+const ALERT_NORMAL_VALUES = new Set([
+  '✓', 'v', 'ok', 'good', 'baik', 'aman', 'lengkap', 'nihil', '-', 'n/a', 'na', 'pass', 'berlaku', 'yes'
+]);
+
+function isAlertBadValue(val) {
+  if (val === null || val === undefined) return false;
+  const str = String(val).trim().toLowerCase();
+  if (!str) return false;
+  if (ALERT_NORMAL_VALUES.has(str)) return false;
+  if (ALERT_BAD_VALUES.has(str)) return true;
+  for (const b of ALERT_BAD_VALUES) {
+    if (str.includes(b)) return true;
+  }
+  return false;
+}
+
+function isAlertAbnormalRemark(val) {
+  if (val === null || val === undefined) return false;
+  const str = String(val).trim().toLowerCase();
+  if (!str || str === '-' || str === 'n/a' || str === 'na' || str === 'none' || str === 'nihil') return false;
+  if (ALERT_NORMAL_VALUES.has(str)) return false;
+
+  // Kata kunci indikasi kerusakan / temuan yang jelas abnormal
+  const badKeywords = [
+    'rusak', 'pecah', 'patah', 'sobek', 'robek', 'bocor', 'cacat', 'hilang', 
+    'kurang', 'habis', 'expired', 'kedaluwarsa', 'karat', 'macet', 'lepas', 
+    'kendur', 'kotor', 'tumpah', 'tidak', 'belum', 'bukan', 'terbakar', 'hangus', 'bad', 'anomali'
+  ];
+  if (badKeywords.some(bw => str.includes(bw))) return true;
+
+  // Frasa normalitas K3 umum
+  const normalPhrases = [
+    'kondisi baik', 'semua baik', 'kondisi aman', 'aman terkendali', 'sesuai standar', 
+    'normal', 'lengkap', 'ok', 'dalam kondisi baik', 'berfungsi normal', 'aktif & valid', 
+    'aktif dan valid', 'baik dan baru', 'baik dan lengkap', 'siap pakai', 'layak pakai', 
+    'bagus', 'terpasang baik', 'baik', 'aman', 'standar'
+  ];
+  if (normalPhrases.some(p => str === p || str.startsWith(p) || str.endsWith(p))) return false;
+  return true;
+}
+
+// ── DEFINISI DETAIL SEKSI & CHECKLIST 9 FORMULIR K3 BESMINDO ──
+const HARNESS_SECTIONS_DEF = [
+  { id: 1, komponen: 'Webbing', items: ['Ada yang terpotong / sobek / terurai', 'Terkena panas / percikan api las', 'Ada bekas bahan kimia / asam / pelarut', 'Terdapat modifikasi yang tidak standar'] },
+  { id: 2, komponen: 'Snap Hooks & Karabiner', items: ['Ada bengkok / retak / korosi', 'Penguncian tidak bekerja dengan baik', 'Kait pengaman (keeper) longgar / rusak', 'Karat berlebih'] },
+  { id: 3, komponen: 'D - Rings', items: ['Bengkok / retak / aus', 'Berkarat berlebihan', 'Posisi bergeser tidak normal'] },
+  { id: 4, komponen: 'Bucklets & Adjusters (Kancing Sabuk)', items: ['Bengkok / retak / aus', 'Mekanisme penguncian aus / longgar', 'Bagian kancing hilang'] },
+  { id: 5, komponen: 'Sewing (Jahitan)', items: ['Jahitan putus / robek / terlepas', 'Benang lapuk / aus'] },
+  { id: 6, komponen: 'Rope (Tali)', items: ['Serat putus / terkikis', 'Diameter tali mengecil / gepeng', 'Kaku karena zat kimia / panas'] },
+  { id: 7, komponen: 'Energy Absorber (Peredam Kejut)', items: ['Telah terbuka / pernah menahan jatuh', 'Sobek / basah / lapuk', 'Cover pelindung hilang / rusak'] },
+  { id: 8, komponen: 'Blood Suspension Trauma', items: ['Putus atau robek', 'Kantong tidak ada', 'Strap atau restleting rusak'] },
+  { id: 9, komponen: 'Labelling (Sertifikasi)', items: ['Tercantum nomor seri dan mudah dibaca', 'Label produksi', 'Keterangan alat dan petunjuk pemakaian', 'Tanggal produksi'] }
+];
+
+const APD_COLUMNS_DEF = {
+  topi_topguard: 'Top Guard',
+  topi_vguard: 'V-Guard',
+  tali_dagu: 'Tali Dagu',
+  kacamata_standar: 'Kacamata Standar',
+  kacamata_google: 'Safety Goggles',
+  kacamata_resep: 'Kacamata Resep',
+  sumbat_telinga: 'Sumbat Telinga',
+  rompi: 'Rompi Keselamatan',
+  sepatu_rubber: 'Sepatu Rubber',
+  sepatu_standar: 'Sepatu Standar',
+  coverall: 'Seragam Coverall',
+  sarung_cotton: 'Sarung Tangan Cotton',
+  sarung_hdhg: 'Sarung Tangan HDHG',
+  sarung_rubber: 'Sarung Tangan Rubber',
+  sarung_highvoltage: 'Sarung Tangan High Voltage',
+  masker_hepa: 'Masker HEPA',
+  masker_organik: 'Masker Organik',
+  jas_hujan: 'Jas Hujan'
+};
+
+const APAR_PARTS_DEF = {
+  handle: 'Handle',
+  hose: 'Hose',
+  nozle: 'Nozle',
+  nozzle: 'Nozle',
+  pengaman: 'Pengaman Tabung',
+  pin: 'Pin Handle',
+  pressure: 'Pressure Gauge',
+  tabung: 'Tabung'
+};
+
+const EYEWASH_PARTS_DEF = {
+  waterTank: 'Tangki Air',
+  waterSupply: 'Pasokan Air',
+  waterLine: 'Saluran Pipa Air',
+  shower: 'Kepala Shower / Nozzle',
+  cleanness: 'Kebersihan',
+  pump: 'Pompa Air',
+  adhesive: 'Stiker Petunjuk',
+  closed: 'Katup Penutup',
+  cover: 'Penutup Debu'
+};
+
+const SCBA_PARTS_DEF = {
+  pressure: 'Pressure Gauge / Tekanan',
+  hose: 'Selang / Hose',
+  cert: 'Sertifikat Masa Berlaku',
+  rubber: 'Face Piece (Masker Karet)',
+  valve: 'Katup Utama (Main Valve)',
+  whistle: 'Whistle Alarm',
+  tabung: 'Silinder Tabung'
+};
+
+const OXIGENT_PARTS_DEF = {
+  pressureVolume: 'Tekanan & Volume Gas',
+  regulator: 'Regulator Oksigen',
+  hydroTest: 'Hydrotest / Masa Berlaku',
+  tabung: 'Fisik Tabung Silinder',
+  valveConnection: 'Katup & Sambungan'
+};
+
+const STRETCHER_PARTS_DEF = {
+  1: 'Akses Bebas Hambatan',
+  2: 'Lokasi Bebas Cuaca',
+  3: 'Kebersihan Tandu',
+  4: 'Buckle Strap Tandu',
+  5: 'Straps Buckle Tandu',
+  6: 'Pole / Frame Stretcher',
+  7: 'Canvas / Scope Stretcher',
+  8: 'Plungers Pengunci Kepala & Kaki',
+  9: 'Carrying Handle / Pegangan'
+};
+
 function extractAlertsFromInspections(rows) {
   const alerts = [];
 
@@ -1818,46 +2728,70 @@ function extractAlertsFromInspections(rows) {
     }
     if (!fd) continue;
 
-    const ft = (r.form_type || '').toLowerCase();
-    const items = fd.items || fd.items_data || [];
-    const formDate = r.tanggal || fd.tanggal || fd.inspection_date || (r.created_at ? new Date(r.created_at).toISOString().split('T')[0] : new Date().toISOString().split('T')[0]);
-    const rigName = r.rig_no || fd.rig_no || 'Rig BMS';
-    const defaultLokasi = r.lokasi || fd.lokasi || 'Area Rig Operasional';
+    if (fd.form_data && typeof fd.form_data === 'string') {
+      try {
+        fd.form_data = JSON.parse(fd.form_data);
+      } catch (e) {}
+    }
+    const inner = (fd.form_data && typeof fd.form_data === 'object') ? fd.form_data : {};
+
+    const ft = (r.form_type || fd.form_type || inner.form_type || '').toLowerCase();
+    const ftClean = ft.replace(/[^a-z0-9]/g, '');
+    const items = Array.isArray(fd.items) 
+      ? fd.items 
+      : (Array.isArray(fd.items_data) 
+        ? fd.items_data 
+        : (Array.isArray(inner.items) 
+          ? inner.items 
+          : (Array.isArray(inner.items_data) ? inner.items_data : [])));
+    const formDate = r.tanggal || fd.tanggal || fd.inspection_date || r.inspection_date || inner.tanggal || inner.inspection_date || (r.created_at ? new Date(r.created_at).toISOString().split('T')[0] : new Date().toISOString().split('T')[0]);
+    const rigName = r.rig_no || fd.rig_no || inner.rig_no || 'Rig BMS';
+    const defaultLokasi = r.lokasi || fd.lokasi || fd.location || inner.lokasi || inner.location || 'Area Rig Operasional';
+    const hfoName = r.hfo_name || r.inspector_name || fd.inspectedByName || fd.hfoName || inner.inspectedByName || inner.hfoName || '';
+    const toolPusherName = r.tool_pusher_name || r.acknowledged_by || fd.acknowledgedByName || fd.toolPusherName || inner.acknowledgedByName || inner.toolPusherName || '';
 
     // 1. APAR (Standar, Hybrid, Legacy)
-    if (ft.includes('apar')) {
+    if (ftClean.includes('apar')) {
       if (Array.isArray(items)) {
         items.forEach((item, idx) => {
-          const badKeys = ['handle', 'hose', 'nozle', 'pengaman', 'pin', 'pressure', 'tabung'];
+          const badKeys = ['handle', 'hose', 'nozle', 'nozzle', 'pengaman', 'pin', 'pressure', 'tabung', 'kondisi', 'condition'];
           const brokenParts = [];
           badKeys.forEach(k => {
-            const val = String(item[k] || '').trim().toLowerCase();
-            if (val === 'bad' || val === 'rusak' || val === 'x' || val === 'rusak berat' || val === 'kurang baik') {
-              brokenParts.push(k.toUpperCase());
+            const val = item[k];
+            if (isAlertBadValue(val)) {
+              brokenParts.push(APAR_PARTS_DEF[k] || k.toUpperCase());
             }
           });
 
-          const remarks = String(item.remarks || '').trim();
+          const remarks = String(item.remarks || item.catatan || '').trim();
           const hasBadParts = brokenParts.length > 0;
-          const hasRemarks = remarks.length > 0 && !['good', 'ok', 'baik', 'aman', '-', 'nihil', 'n/a'].includes(remarks.toLowerCase());
+          const hasRemarks = isAlertAbnormalRemark(remarks);
 
           if (hasBadParts || hasRemarks) {
             const isRusak = hasBadParts || remarks.toLowerCase().includes('rusak') || remarks.toLowerCase().includes('patah') || remarks.toLowerCase().includes('bocor');
+            const unitLabel = `${item.type || 'APAR'} #${item.no || (idx + 1)}`;
+            const compDisplay = brokenParts.length > 0
+              ? brokenParts.join(', ')
+              : (item.type || 'APAR');
+            const origForm = `APAR Inspection (${unitLabel})`;
+            const noteDisplay = remarks || `Komponen ${brokenParts.join(', ')} dalam kondisi rusak / tidak layak pakai.`;
+
             alerts.push({
-              id: `ALT-APAR-${r.id}-${idx + 1}`,
+              id: `ALT-APAR-${r.id}-${item.id || item.no || idx + 1}`,
               inspectionId: r.id,
               tanggal: formDate,
               rigNo: rigName,
-              jenisInspeksi: ft.includes('hybrid') ? 'APAR Hybrid' : 'APAR Inspection',
+              jenisInspeksi: ftClean.includes('hybrid') ? 'APAR Hybrid' : 'APAR Inspection',
               icon: 'Flame',
-              komponenAlat: `${item.type || 'APAR'} #${item.no || (idx + 1)}${brokenParts.length ? ' (' + brokenParts.join(', ') + ')' : ''}`,
+              komponenAlat: compDisplay,
+              formulirAsli: origForm,
               status: isRusak ? 'Rusak' : 'Perlu Perawatan',
-              catatanTeknisi: remarks || `Komponen ${brokenParts.join(', ')} dalam kondisi rusak / tidak layak pakai.`,
+              catatanTeknisi: noteDisplay,
               lokasiArea: item.penempatan || defaultLokasi,
               tindakan: isRusak ? 'Penggantian Tabung / Komponen APAR' : 'Perawatan & Servis Berkala',
               prioritas: isRusak ? 'Tinggi' : 'Sedang',
-              hfoName: r.hfo_name,
-              toolPusherName: r.tool_pusher_name
+              hfoName: hfoName,
+              toolPusherName: toolPusherName
             });
           }
         });
@@ -1865,38 +2799,53 @@ function extractAlertsFromInspections(rows) {
     }
 
     // 2. Eye Wash & Shower
-    else if (ft.includes('eyewash') || ft.includes('shower')) {
-      if (Array.isArray(items)) {
-        items.forEach((item, idx) => {
-          const checkKeys = ['waterTank', 'waterSupply', 'waterLine', 'shower', 'cleanness', 'pump', 'eyewash'];
+    else if (ftClean.includes('eyewash') || ftClean.includes('shower')) {
+      const allStations = Array.isArray(items) && items.length > 0
+        ? items
+        : [...(Array.isArray(fd.shower_inspections) ? fd.shower_inspections : []), ...(Array.isArray(fd.eyewash_inspections) ? fd.eyewash_inspections : [])];
+
+      if (Array.isArray(allStations)) {
+        allStations.forEach((item, idx) => {
+          const checkKeys = ['waterTank', 'waterSupply', 'waterLine', 'shower', 'cleanness', 'pump', 'eyewash', 'adhesive', 'closed', 'cover', 'kondisi', 'condition'];
           const brokenKeys = [];
           checkKeys.forEach(k => {
-            const val = String(item[k] || '').trim().toLowerCase();
-            if (val === 'bad' || val === 'rusak' || val === 'x' || val === 'no' || val === '✕' || val === '✗') {
-              brokenKeys.push(k);
+            const val = item[k];
+            if (isAlertBadValue(val)) {
+              brokenKeys.push(EYEWASH_PARTS_DEF[k] || k);
             }
           });
-          const remarks = String(item.remarks || '').trim();
+          const remarks = String(item.remarks || item.catatan || '').trim();
           const hasBroken = brokenKeys.length > 0;
-          const hasRemarks = remarks.length > 0 && !['good', 'ok', 'baik', 'aman', '-', 'nihil'].includes(remarks.toLowerCase());
+          const hasRemarks = isAlertAbnormalRemark(remarks);
 
           if (hasBroken || hasRemarks) {
             const isRusak = hasBroken || remarks.toLowerCase().includes('rusak') || remarks.toLowerCase().includes('mampet') || remarks.toLowerCase().includes('bocor');
+            const isShower = item.waterLine !== undefined || item.cleanness !== undefined || (item.id && String(item.id).includes('shower'));
+            const stationType = isShower ? 'Shower' : 'Eye Wash';
+            const stationLoc = item.penempatan || (item.week ? `Minggu ${item.week}` : `Stasiun #${idx + 1}`);
+
+            const compDisplay = brokenKeys.length > 0
+              ? brokenKeys.join(', ')
+              : `${stationType} Station`;
+            const origForm = `Eye Wash & Shower Inspection (${stationType} - ${stationLoc})`;
+            const noteDisplay = remarks || `Komponen ${brokenKeys.join(', ')} bermasalah pada ${stationType}.`;
+
             alerts.push({
-              id: `ALT-EW-${r.id}-${idx + 1}`,
+              id: `ALT-EW-${r.id}-${item.id || item.no || idx + 1}`,
               inspectionId: r.id,
               tanggal: item.date || formDate,
               rigNo: rigName,
-              jenisInspeksi: 'Eye Wash & Shower',
+              jenisInspeksi: 'Eye Wash & Shower Inspection',
               icon: 'Eye',
-              komponenAlat: `Eye Wash & Shower Station${item.week ? ' - Minggu ' + item.week : ''}${brokenKeys.length ? ' (' + brokenKeys.join(', ') + ')' : ''}`,
+              komponenAlat: compDisplay,
+              formulirAsli: origForm,
               status: isRusak ? 'Rusak' : 'Perlu Perawatan',
-              catatanTeknisi: remarks || `Komponen ${brokenKeys.join(', ')} bermasalah pada stasiun eye wash.`,
+              catatanTeknisi: noteDisplay,
               lokasiArea: item.penempatan || defaultLokasi,
               tindakan: isRusak ? 'Flushing & Ganti Nozzle/Pipa Head' : 'Pembersihan & Pengurasan Air',
               prioritas: isRusak ? 'Tinggi' : 'Sedang',
-              hfoName: r.hfo_name,
-              toolPusherName: r.tool_pusher_name
+              hfoName: hfoName,
+              toolPusherName: toolPusherName
             });
           }
         });
@@ -1904,37 +2853,83 @@ function extractAlertsFromInspections(rows) {
     }
 
     // 3. Full Body Harness & Lanyard
-    else if (ft.includes('harness') || ft.includes('lanyard')) {
-      if (Array.isArray(items)) {
-        items.forEach((item, idx) => {
-          let hasDefect = false;
-          if (item.checks && typeof item.checks === 'object') {
-            for (const key of Object.keys(item.checks)) {
-              const val = String(item.checks[key] || '').trim().toLowerCase();
-              if (val === 'x' || val === 'bad' || val === 'rusak') hasDefect = true;
+    else if (ftClean.includes('harness') || ftClean.includes('lanyard')) {
+      const harnessUnits = Array.isArray(fd.units_data) && fd.units_data.length > 0
+        ? fd.units_data
+        : (Array.isArray(fd.units) && fd.units.length > 0
+          ? fd.units
+          : (Array.isArray(items) ? items : []));
+
+      if (Array.isArray(harnessUnits)) {
+        harnessUnits.forEach((unit, unitIdx) => {
+          const brokenSections = new Set();
+          const brokenDescriptions = [];
+
+          if (unit.checks && typeof unit.checks === 'object') {
+            for (const [key, val] of Object.entries(unit.checks)) {
+              if (isAlertBadValue(val)) {
+                const match = key.match(/sec_(\d+)_item_(\d+)/);
+                if (match) {
+                  const secId = parseInt(match[1], 10);
+                  const itemIdx = parseInt(match[2], 10);
+                  const secDef = HARNESS_SECTIONS_DEF.find(s => s.id === secId);
+                  if (secDef) {
+                    brokenSections.add(secDef.komponen);
+                    if (secDef.items && secDef.items[itemIdx]) {
+                      brokenDescriptions.push(secDef.items[itemIdx]);
+                    }
+                  }
+                } else {
+                  brokenDescriptions.push(key);
+                }
+              }
             }
           }
-          const remarks = String(item.remarks || '').trim();
-          const hasRemarks = remarks.length > 0 && !['good', 'ok', 'baik', 'aman', '-', 'nihil'].includes(remarks.toLowerCase());
 
-          if (hasDefect || hasRemarks) {
-            const isPerawatan = remarks.toLowerCase().includes('karat ringan') || remarks.toLowerCase().includes('karantina') || remarks.toLowerCase().includes('perawatan') || remarks.toLowerCase().includes('evaluasi');
-            const isRusak = !isPerawatan && (hasDefect || remarks.toLowerCase().includes('rusak') || remarks.toLowerCase().includes('patah') || remarks.toLowerCase().includes('robek berat'));
+          const unitRemarks = String(unit.remarks || unit.catatan || unit.rekomendasi || fd.rekomendasi || '').trim();
+          const hasBadCheck = brokenSections.size > 0;
+          const hasRemarks = isAlertAbnormalRemark(unitRemarks);
+
+          if (!hasBadCheck && (isAlertBadValue(unit.kondisi) || isAlertBadValue(unit.condition))) {
+            const compTitle = unit.komponen || unit.item || unit.name || 'Full Body Harness';
+            brokenSections.add(compTitle);
+          }
+
+          if (hasBadCheck || hasRemarks) {
+            const secList = Array.from(brokenSections);
+            const compDisplay = secList.length > 0
+              ? secList.join(', ')
+              : 'Full Body Harness';
+            const origForm = `Full Body Harness Inspection (${unit.sn ? 'SN: ' + unit.sn : (harnessUnits.length > 1 ? 'Unit #' + (unitIdx + 1) : 'Standard Unit')})`;
+
+            let noteDisplay = '';
+            if (brokenDescriptions.length > 0) {
+              noteDisplay = brokenDescriptions.join('; ');
+              if (hasRemarks && unitRemarks) {
+                noteDisplay += ` • ${unitRemarks}`;
+              }
+            } else {
+              noteDisplay = unitRemarks || 'Webbing atau hardware pengaman harness ditemukan cacat/rusak.';
+            }
+
+            const isRusak = hasBadCheck || noteDisplay.toLowerCase().includes('rusak') || noteDisplay.toLowerCase().includes('patah') || noteDisplay.toLowerCase().includes('sobek');
+
             alerts.push({
-              id: `ALT-HARNESS-${r.id}-${idx + 1}`,
+              id: `ALT-HARNESS-${r.id}-${unit.id || unitIdx + 1}`,
               inspectionId: r.id,
-              tanggal: item.tanggal || formDate,
+              tanggal: unit.tanggal || formDate,
               rigNo: rigName,
-              jenisInspeksi: 'Harness Inspection',
+              jenisInspeksi: 'Full Body Harness Inspection',
               icon: 'Shield',
-              komponenAlat: `Full Body Harness & Lanyard${item.sn ? ' (SN: ' + item.sn + ')' : ''}`,
+              komponenAlat: compDisplay,
+              formulirAsli: origForm,
               status: isRusak ? 'Rusak' : 'Perlu Perawatan',
-              catatanTeknisi: remarks || 'Webbing atau hardware pengaman ditemukan cacat/rusak.',
-              lokasiArea: item.lokasi || defaultLokasi,
+              catatanTeknisi: noteDisplay,
+              lokasiArea: unit.lokasi || defaultLokasi,
               tindakan: isRusak ? 'Karantina & Penggantian Unit Baru' : 'Pembersihan Anti-Karat & Evaluasi Afkir',
               prioritas: isRusak ? 'Tinggi' : 'Sedang',
-              hfoName: r.hfo_name,
-              toolPusherName: r.tool_pusher_name
+              hfoName: hfoName,
+              toolPusherName: toolPusherName
             });
           }
         });
@@ -1942,69 +2937,81 @@ function extractAlertsFromInspections(rows) {
     }
 
     // 4. First Aid Kits (P3K)
-    else if (ft.includes('first aid') || ft.includes('p3k')) {
+    else if (ftClean.includes('firstaid') || ftClean.includes('p3k') || ftClean.includes('pertolonganpertama')) {
       if (Array.isArray(items)) {
         items.forEach((item, idx) => {
-          const kondisi = String(item.kondisi || '').trim().toLowerCase();
-          const temuan = String(item.temuan || '').trim();
-          const isX = kondisi === 'x' || kondisi === 'bad' || kondisi === 'rusak';
-          const hasTemuan = temuan.length > 0 && !['good', 'ok', 'baik', 'lengkap', '-', 'nihil'].includes(temuan.toLowerCase());
+          const kondisi = item.kondisi || item.condition || item.status;
+          const temuan = String(item.temuan || item.remarks || item.catatan || '').trim();
+          const isX = isAlertBadValue(kondisi);
+          const hasTemuan = isAlertAbnormalRemark(temuan);
 
           if (isX || hasTemuan) {
-            const isPerawatan = temuan.toLowerCase().includes('expired') || temuan.toLowerCase().includes('kedaluwarsa') || temuan.toLowerCase().includes('habis') || temuan.toLowerCase().includes('restock');
+            const isPerawatan = temuan.toLowerCase().includes('expired') || temuan.toLowerCase().includes('kedaluwarsa') || temuan.toLowerCase().includes('habis') || temuan.toLowerCase().includes('restock') || temuan.toLowerCase().includes('kurang');
             const isRusak = !isPerawatan && (isX || temuan.toLowerCase().includes('rusak') || temuan.toLowerCase().includes('pecah') || temuan.toLowerCase().includes('patah'));
+            const compName = item.jenisObat || item.nama || item.name || item.item || `Item #${item.no || idx + 1}`;
+            const origForm = 'First Aid Box Inspection';
+
             alerts.push({
-              id: `ALT-P3K-${r.id}-${idx + 1}`,
+              id: `ALT-P3K-${r.id}-${item.id || item.no || idx + 1}`,
               inspectionId: r.id,
               tanggal: formDate,
               rigNo: rigName,
-              jenisInspeksi: 'First Aid Box (P3K)',
+              jenisInspeksi: 'First Aid Box Inspection',
               icon: 'HeartPulse',
-              komponenAlat: `Kotak P3K - ${item.jenisObat || 'Item #' + (item.no || idx + 1)}`,
+              komponenAlat: compName,
+              formulirAsli: origForm,
               status: isRusak ? 'Rusak' : 'Perlu Perawatan',
-              catatanTeknisi: temuan || `Kondisi ${item.jenisObat || 'obat'} tidak memenuhi standar kelengkapan atau kedaluwarsa.`,
+              catatanTeknisi: temuan || `Kondisi ${compName} tidak memenuhi standar kelengkapan atau kedaluwarsa.`,
               lokasiArea: defaultLokasi,
               tindakan: isRusak ? 'Penggantian Kotak / Fasilitas P3K' : 'Restock Paket Obat Standar B',
               prioritas: isRusak ? 'Tinggi' : 'Sedang',
-              hfoName: r.hfo_name,
-              toolPusherName: r.tool_pusher_name
+              hfoName: hfoName,
+              toolPusherName: toolPusherName
             });
           }
         });
       }
     }
 
-    // 5. SCBA
-    else if (ft.includes('scba')) {
+    // 5. SCBA & ELSA
+    else if (ftClean.includes('scba') || ftClean.includes('elsa')) {
       if (Array.isArray(items)) {
         items.forEach((item, idx) => {
-          const remarks = String(item.remarks || '').trim();
-          const condition = String(item.condition || item.status || '').trim().toLowerCase();
+          const remarks = String(item.remarks || item.catatan || item.rekomendasi || '').trim();
+          const condition = item.condition || item.kondisi || item.status;
           const scbaChecks = ['pressure', 'hose', 'cert', 'rubber', 'valve', 'whistle', 'tabung'];
-          const hasBadCheck = scbaChecks.some(k => {
-            const v = String(item[k] || '').trim().toLowerCase();
-            return v === 'x' || v === '✕' || v === '✗' || v === 'bad' || v === 'expire' || v === 'rusak';
+          const brokenKeys = [];
+          scbaChecks.forEach(k => {
+            if (isAlertBadValue(item[k])) brokenKeys.push(SCBA_PARTS_DEF[k] || k);
           });
-          const isX = condition === 'x' || condition === '✕' || condition === '✗' || condition === 'bad' || condition === 'rusak' || hasBadCheck;
-          const hasRemarks = remarks.length > 0 && !['good', 'ok', 'baik', 'aman', '-', 'nihil'].includes(remarks.toLowerCase());
+          const isX = isAlertBadValue(condition) || brokenKeys.length > 0;
+          const hasRemarks = isAlertAbnormalRemark(remarks);
 
           if (isX || hasRemarks) {
             const isRusak = isX || remarks.toLowerCase().includes('rusak') || remarks.toLowerCase().includes('bocor') || remarks.toLowerCase().includes('turun');
+            const unitLabel = `${item.category || (item.isElsa ? 'ELSA 10 Menit' : 'SCBA 30 MNT')} #${item.no || (idx + 1)}${item.sn ? ' (SN: ' + item.sn + ')' : ''}`;
+            const compDisplay = brokenKeys.length > 0
+              ? brokenKeys.join(', ')
+              : (item.category || 'SCBA');
+            const origForm = `SCBA Inspection (${unitLabel})`;
+            const noteDisplay = remarks || `Indikator atau komponen ${brokenKeys.join(', ')} pernapasan SCBA tidak normal.`;
+
             alerts.push({
-              id: `ALT-SCBA-${r.id}-${idx + 1}`,
+              id: `ALT-SCBA-${r.id}-${item.id || item.no || idx + 1}`,
               inspectionId: r.id,
               tanggal: formDate,
               rigNo: rigName,
-              jenisInspeksi: 'SCBA Monthly Form',
+              jenisInspeksi: 'SCBA Inspection',
               icon: 'Wind',
-              komponenAlat: `Unit SCBA Silinder #${item.no || (idx + 1)}${item.penempatan ? ' (' + item.penempatan + ')' : ''}`,
+              komponenAlat: compDisplay,
+              formulirAsli: origForm,
               status: isRusak ? 'Rusak' : 'Perlu Perawatan',
-              catatanTeknisi: remarks || 'Indikator atau komponen pernapasan SCBA tidak normal.',
+              catatanTeknisi: noteDisplay,
               lokasiArea: item.penempatan || defaultLokasi,
               tindakan: isRusak ? 'Ganti Seal O-Ring & Hydrotest Silinder' : 'Pengisian Tekanan & Servis Berkala',
               prioritas: isRusak ? 'Tinggi' : 'Sedang',
-              hfoName: r.hfo_name,
-              toolPusherName: r.tool_pusher_name
+              hfoName: hfoName,
+              toolPusherName: toolPusherName
             });
           }
         });
@@ -2012,64 +3019,72 @@ function extractAlertsFromInspections(rows) {
     }
 
     // 6. Spill Kit
-    else if (ft.includes('spill') || ft.includes('spillkit')) {
+    else if (ftClean.includes('spill')) {
       if (Array.isArray(items)) {
         items.forEach((item, idx) => {
-          const kondisi = String(item.kondisi || '').trim().toLowerCase();
-          const temuan = String(item.temuan || '').trim();
-          const isX = kondisi === 'x' || kondisi === 'bad' || kondisi === 'rusak';
-          const hasTemuan = temuan.length > 0 && !['good', 'ok', 'baik', 'lengkap', '-', 'nihil'].includes(temuan.toLowerCase());
+          const kondisi = item.kondisi || item.condition || item.status;
+          const temuan = String(item.temuan || item.remarks || item.catatan || '').trim();
+          const isX = isAlertBadValue(kondisi);
+          const hasTemuan = isAlertAbnormalRemark(temuan);
 
           if (isX || hasTemuan) {
-            const isPerawatan = temuan.toLowerCase().includes('sobek') || temuan.toLowerCase().includes('tersisa') || temuan.toLowerCase().includes('kurang') || temuan.toLowerCase().includes('penambahan');
+            const isPerawatan = temuan.toLowerCase().includes('sobek') || temuan.toLowerCase().includes('tersisa') || temuan.toLowerCase().includes('kurang') || temuan.toLowerCase().includes('penambahan') || temuan.toLowerCase().includes('habis');
             const isRusak = !isPerawatan && (isX || temuan.toLowerCase().includes('rusak') || temuan.toLowerCase().includes('patah'));
+            const compName = item.daftarIsi || item.item || item.nama || item.name || `Item #${item.id || idx + 1}`;
+            const origForm = 'Spill Kit Inspection';
+
             alerts.push({
-              id: `ALT-SPILL-${r.id}-${idx + 1}`,
+              id: `ALT-SPILL-${r.id}-${item.id || idx + 1}`,
               inspectionId: r.id,
               tanggal: formDate,
               rigNo: rigName,
               jenisInspeksi: 'Spill Kit Inspection',
               icon: 'Box',
-              komponenAlat: `Spill Kit - ${item.daftarIsi || 'Item #' + (item.id || idx + 1)}`,
+              komponenAlat: compName,
+              formulirAsli: origForm,
               status: isRusak ? 'Rusak' : 'Perlu Perawatan',
-              catatanTeknisi: temuan || `Item wadah/isi ${item.daftarIsi} tidak lengkap atau rusak.`,
+              catatanTeknisi: temuan || `Item wadah/isi ${compName} tidak lengkap atau rusak.`,
               lokasiArea: defaultLokasi,
-              tindakan: isRusak ? 'Penggantian Box Spill Kit' : 'Penambahan Absorbent Boom 3m',
+              tindakan: isRusak ? 'Penggantian Box Spill Kit' : 'Penambahan Absorbent Boom / Restock Isi',
               prioritas: isRusak ? 'Tinggi' : 'Sedang',
-              hfoName: r.hfo_name,
-              toolPusherName: r.tool_pusher_name
+              hfoName: hfoName,
+              toolPusherName: toolPusherName
             });
           }
         });
       }
     }
 
-    // 7. Stretcher
-    else if (ft.includes('stretcher') || ft.includes('tandu')) {
+    // 7. Stretcher / Tandu
+    else if (ftClean.includes('stretcher') || ftClean.includes('tandu')) {
       if (Array.isArray(items)) {
         items.forEach((item, idx) => {
-          const cond = String(item.condition || '').trim().toLowerCase();
-          const remarks = String(item.remarks || '').trim();
-          const isNo = cond === 'no' || cond === 'bad' || cond === 'x' || cond === 'rusak';
-          const hasRemarks = remarks.length > 0 && !['good', 'ok', 'baik', 'aman', '-', 'nihil'].includes(remarks.toLowerCase());
+          const cond = item.condition || item.kondisi || item.status;
+          const remarks = String(item.remarks || item.catatan || '').trim();
+          const isNo = isAlertBadValue(cond);
+          const hasRemarks = isAlertAbnormalRemark(remarks);
 
           if (isNo || hasRemarks) {
             const isRusak = isNo || remarks.toLowerCase().includes('rusak') || remarks.toLowerCase().includes('patah') || remarks.toLowerCase().includes('macet');
+            const compName = STRETCHER_PARTS_DEF[item.id] || (item.text ? (item.text.length > 35 ? item.text.slice(0, 35) + '...' : item.text) : `Item #${idx + 1}`);
+            const origForm = 'Stretcher Inspection';
+
             alerts.push({
-              id: `ALT-STRETCHER-${r.id}-${idx + 1}`,
+              id: `ALT-STRETCHER-${r.id}-${item.id || idx + 1}`,
               inspectionId: r.id,
               tanggal: formDate,
               rigNo: rigName,
-              jenisInspeksi: 'Stretcher Emergency',
+              jenisInspeksi: 'Stretcher Inspection',
               icon: 'Activity',
-              komponenAlat: `Tandu Stretcher - ${item.text ? (item.text.length > 40 ? item.text.slice(0, 40) + '...' : item.text) : 'Item #' + (idx + 1)}`,
+              komponenAlat: compName,
+              formulirAsli: origForm,
               status: isRusak ? 'Rusak' : 'Perlu Perawatan',
-              catatanTeknisi: remarks || 'Kondisi tandu atau perlengkapan sabuk pengaman bermasalah.',
+              catatanTeknisi: remarks || item.text || 'Kondisi tandu atau perlengkapan sabuk pengaman bermasalah.',
               lokasiArea: defaultLokasi,
               tindakan: isRusak ? 'Ganti Harness Strap Tandu' : 'Pembersihan & Penataan Akses Tandu',
               prioritas: isRusak ? 'Tinggi' : 'Sedang',
-              hfoName: r.hfo_name,
-              toolPusherName: r.tool_pusher_name
+              hfoName: hfoName,
+              toolPusherName: toolPusherName
             });
           }
         });
@@ -2077,36 +3092,56 @@ function extractAlertsFromInspections(rows) {
     }
 
     // 8. APD / PPE
-    else if (ft.includes('apd') || ft.includes('pelindung diri')) {
-      if (Array.isArray(items)) {
-        items.forEach((item, idx) => {
-          let hasDefect = false;
+    else if (ftClean.includes('apd') || ftClean.includes('ppe') || ftClean.includes('pelindungdiri')) {
+      const apdRows = Array.isArray(fd.karyawan_data) && fd.karyawan_data.length > 0
+        ? fd.karyawan_data
+        : (Array.isArray(items) ? items : []);
+
+      if (Array.isArray(apdRows)) {
+        apdRows.forEach((item, idx) => {
+          const brokenApdList = [];
           if (item.apd && typeof item.apd === 'object') {
-            for (const k of Object.keys(item.apd)) {
-              const val = String(item.apd[k] || '').trim().toLowerCase();
-              if (val === 'x' || val === 'bad' || val === 'rusak') hasDefect = true;
+            for (const [k, val] of Object.entries(item.apd)) {
+              if (isAlertBadValue(val)) {
+                const label = APD_COLUMNS_DEF[k] || k.replace(/_/g, ' ').replace(/\b\w/g, c => c.toUpperCase());
+                brokenApdList.push(label);
+              }
             }
           }
-          const ket = String(item.keterangan || '').trim();
-          const hasKet = ket.length > 0 && !['good', 'ok', 'lengkap', 'baik', '-', 'nihil'].includes(ket.toLowerCase());
+          if (isAlertBadValue(item.kondisi) || isAlertBadValue(item.condition)) {
+            brokenApdList.push('Perlengkapan APD');
+          }
+          const ket = String(item.keterangan || item.remarks || item.catatan || '').trim();
+          const hasKet = isAlertAbnormalRemark(ket);
 
-          if (hasDefect || hasKet) {
-            const isRusak = hasDefect || ket.toLowerCase().includes('rusak') || ket.toLowerCase().includes('hilang');
+          if (brokenApdList.length > 0 || hasKet) {
+            const isRusak = brokenApdList.length > 0 || ket.toLowerCase().includes('rusak') || ket.toLowerCase().includes('hilang') || ket.toLowerCase().includes('patah');
+            const empName = item.nama || item.name || item.pekerja || `Crew #${idx + 1}`;
+            const empRole = item.jabatan || item.posisi || '';
+
+            const compDisplay = brokenApdList.length > 0
+              ? brokenApdList.join(', ')
+              : 'Perlengkapan APD';
+            const origForm = `PPE / APD Inspection (Personil: ${empName}${empRole ? ' - ' + empRole : ''})`;
+
+            const noteDisplay = ket || `Perlengkapan APD (${brokenApdList.join(', ')}) rusak / hilang / tidak layak pakai.`;
+
             alerts.push({
-              id: `ALT-APD-${r.id}-${idx + 1}`,
+              id: `ALT-APD-${r.id}-${item.id || idx + 1}`,
               inspectionId: r.id,
               tanggal: formDate,
               rigNo: rigName,
-              jenisInspeksi: 'APD / PPE Inspection',
+              jenisInspeksi: 'PPE / APD Inspection',
               icon: 'ShieldAlert',
-              komponenAlat: `APD Personil - ${item.nama || 'Pekerja'} (${item.jabatan || 'Crew'})`,
+              komponenAlat: compDisplay,
+              formulirAsli: origForm,
               status: isRusak ? 'Rusak' : 'Perlu Perawatan',
-              catatanTeknisi: ket || 'Alat pelindung diri tidak lengkap atau mengalami kerusakan saat inspeksi.',
+              catatanTeknisi: noteDisplay,
               lokasiArea: defaultLokasi,
               tindakan: 'Penerbitan APD Baru & Edukasi Keselamatan',
               prioritas: isRusak ? 'Tinggi' : 'Sedang',
-              hfoName: r.hfo_name,
-              toolPusherName: r.tool_pusher_name
+              hfoName: hfoName,
+              toolPusherName: toolPusherName
             });
           }
         });
@@ -2114,36 +3149,83 @@ function extractAlertsFromInspections(rows) {
     }
 
     // 9. Oxigent
-    else if (ft.includes('oxigent') || ft.includes('oksigen')) {
+    else if (ftClean.includes('oxigent') || ftClean.includes('oxygen') || ftClean.includes('oksigen')) {
       if (Array.isArray(items)) {
         items.forEach((item, idx) => {
-          const checkKeys = ['pressureVolume', 'regulator', 'hydroTest', 'tabung', 'valveConnection'];
+          const checkKeys = ['pressureVolume', 'regulator', 'hydroTest', 'tabung', 'valveConnection', 'kondisi', 'condition'];
           const brokenKeys = [];
           checkKeys.forEach(k => {
-            const val = String(item[k] || '').trim().toLowerCase();
-            if (val === 'x' || val === '✕' || val === '✗' || val === 'bad' || val === 'rusak') brokenKeys.push(k);
+            if (isAlertBadValue(item[k])) brokenKeys.push(OXIGENT_PARTS_DEF[k] || k);
           });
-          const rek = String(item.rekomendasi || '').trim();
+          const rek = String(item.rekomendasi || item.remarks || item.catatan || '').trim();
           const hasBroken = brokenKeys.length > 0;
-          const hasRek = rek.length > 0 && !['good', 'ok', 'baik', 'aman', '-', 'nihil'].includes(rek.toLowerCase());
+          const hasRek = isAlertAbnormalRemark(rek);
 
           if (hasBroken || hasRek) {
             const isRusak = hasBroken || rek.toLowerCase().includes('rusak') || rek.toLowerCase().includes('bocor');
+            const unitLabel = item.merkTypeSerial || item.tabung || item.serial || `Silinder #${idx + 1}`;
+
+            const compDisplay = brokenKeys.length > 0
+              ? brokenKeys.join(', ')
+              : (item.tabung || 'Silinder Oksigen');
+            const origForm = `Oxygen Inspection (${unitLabel})`;
+
+            const noteDisplay = rek || `Kondisi komponen ${brokenKeys.join(', ')} silinder oksigen tidak normal.`;
+
             alerts.push({
-              id: `ALT-OXI-${r.id}-${idx + 1}`,
+              id: `ALT-OXI-${r.id}-${item.id || idx + 1}`,
               inspectionId: r.id,
               tanggal: formDate,
               rigNo: rigName,
-              jenisInspeksi: 'Oxigent Monthly Form',
+              jenisInspeksi: 'Oxygen Inspection',
               icon: 'Cylinder',
-              komponenAlat: `Silinder Oksigen Medical - ${item.merkTypeSerial || 'Silinder #' + (idx + 1)}`,
+              komponenAlat: compDisplay,
+              formulirAsli: origForm,
               status: isRusak ? 'Rusak' : 'Perlu Perawatan',
-              catatanTeknisi: rek || `Kondisi komponen ${brokenKeys.join(', ')} silinder oksigen tidak normal.`,
+              catatanTeknisi: noteDisplay,
               lokasiArea: item.penempatan || defaultLokasi,
               tindakan: isRusak ? 'Hydrotest Silinder & Ganti Regulator' : 'Refill Oksigen & Pengecekan Katup',
               prioritas: isRusak ? 'Tinggi' : 'Sedang',
-              hfoName: r.hfo_name,
-              toolPusherName: r.tool_pusher_name
+              hfoName: hfoName,
+              toolPusherName: toolPusherName
+            });
+          }
+        });
+      }
+    }
+
+    // Fallback: Custom / Dynamic Forms
+    else {
+      const gridItems = Array.isArray(items) && items.length > 0
+        ? items
+        : (Array.isArray(fd.rows) ? fd.rows : (Array.isArray(fd.tableData) ? fd.tableData : []));
+
+      if (Array.isArray(gridItems)) {
+        gridItems.forEach((item, idx) => {
+          const condVal = item.col_cond || item.kondisi || item.condition || item.status || '';
+          const remarkVal = String(item.col_findings || item.temuan || item.remarks || item.catatan || '').trim();
+          const isBad = isAlertBadValue(condVal);
+          const hasRemark = isAlertAbnormalRemark(remarkVal);
+
+          if (isBad || hasRemark) {
+            const isRusak = isBad || remarkVal.toLowerCase().includes('rusak') || remarkVal.toLowerCase().includes('patah');
+            const origForm = r.form_type || 'Custom Form Inspection';
+            alerts.push({
+              id: `ALT-DYN-${r.id}-${item.id || item.no || idx + 1}`,
+              inspectionId: r.id,
+              tanggal: formDate,
+              rigNo: rigName,
+              jenisInspeksi: r.form_type || 'Custom Form Inspection',
+              icon: 'AlertTriangle',
+              komponenAlat: item.col_item || item.item || item.komponen || item.nama || item.name || `Item #${item.no || idx + 1}`,
+              formulirAsli: origForm,
+              status: isRusak ? 'Rusak' : 'Perlu Perawatan',
+              catatanTeknisi: remarkVal || `Item terdeteksi memiliki anomali atau kondisi abnormal.`,
+              lokasiArea: defaultLokasi,
+              tindakan: isRusak ? 'Tindakan Perbaikan / Penggantian' : 'Tindakan Perawatan Berkala',
+              prioritas: isRusak ? 'Tinggi' : 'Sedang',
+              hfoName: hfoName,
+              toolPusherName: toolPusherName
             });
           }
         });
@@ -2164,19 +3246,23 @@ async function syncAlertsToDatabase(dbOrPool) {
     `);
     const alerts = extractAlertsFromInspections(rows);
 
+    // 1. Masukkan atau perbarui alert aktif (status_alert, bukti_foto, dikirim_oleh tidak akan tertimpa jika sudah ada)
     for (const a of alerts) {
       await dbOrPool.query(`
         INSERT INTO inspection_alerts (
           id, inspection_id, rig_no, form_type, tanggal, komponen_alat, 
-          kondisi, catatan_temuan, lokasi_area, tindakan_rekomendasi, 
+          kondisi, catatan_temuan, lokasi_area, formulir_asli, tindakan_rekomendasi, 
           prioritas, hfo_name, icon, status_alert
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN')
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN')
         ON DUPLICATE KEY UPDATE
+          form_type = VALUES(form_type),
+          formulir_asli = VALUES(formulir_asli),
           tanggal = VALUES(tanggal),
           komponen_alat = VALUES(komponen_alat),
           kondisi = VALUES(kondisi),
           catatan_temuan = VALUES(catatan_temuan),
           lokasi_area = VALUES(lokasi_area),
+          formulir_asli = VALUES(formulir_asli),
           tindakan_rekomendasi = VALUES(tindakan_rekomendasi),
           prioritas = VALUES(prioritas),
           hfo_name = VALUES(hfo_name),
@@ -2191,11 +3277,34 @@ async function syncAlertsToDatabase(dbOrPool) {
         a.status,
         a.catatanTeknisi,
         a.lokasiArea,
+        a.formulirAsli || a.jenisInspeksi,
         a.tindakan,
         a.prioritas,
         a.hfoName,
         a.icon
       ]);
+    }
+
+    // 2. Pembersihan alert: Jika item di form inspeksi sudah diperbaiki kembali menjadi normal (✓/Baik), auto-resolve/delete
+    const [existingAlerts] = await dbOrPool.query('SELECT id, inspection_id, status_alert FROM inspection_alerts');
+    const activeAlertIdSet = new Set(alerts.map(a => a.id));
+
+    for (const ea of existingAlerts) {
+      if (ea.inspection_id && !activeAlertIdSet.has(ea.id)) {
+        if (ea.status_alert === 'OPEN') {
+          // Belum pernah diproses dan di form sekarang sudah normal -> Hapus dari alert
+          await dbOrPool.query('DELETE FROM inspection_alerts WHERE id = ?', [ea.id]);
+        } else if (ea.status_alert !== 'CLOSED') {
+          // Pernah diproses (IN_PROGRESS / PENDING_REVIEW / REJECTED) dan di form sekarang sudah normal -> Selesaikan (CLOSED)
+          await dbOrPool.query(`
+            UPDATE inspection_alerts 
+            SET status_alert = 'CLOSED', 
+                catatan_perbaikan = COALESCE(catatan_perbaikan, 'Terkonfirmasi normal / baik pada formulir inspeksi.'),
+                updated_at = NOW() 
+            WHERE id = ?
+          `, [ea.id]);
+        }
+      }
     }
   } catch (err) {
     console.error('Error syncing alerts to database:', err.message);
@@ -2211,36 +3320,40 @@ app.get('/api/inspections/alerts', async (req, res) => {
     await syncAlertsToDatabase(pool);
 
     let sql = `
-      SELECT id, inspection_id, rig_no, form_type, tanggal, komponen_alat,
-             kondisi, catatan_temuan, lokasi_area, tindakan_rekomendasi,
-             prioritas, hfo_name, icon, bukti_foto, tanggal_perbaikan,
-             catatan_perbaikan, diperbaiki_oleh, status_alert, alasan_reject,
-             diverifikasi_oleh, tanggal_verifikasi, created_at, updated_at
-      FROM inspection_alerts
+      SELECT ia.id, ia.inspection_id, ia.rig_no, ia.form_type, ia.tanggal, ia.komponen_alat,
+             ia.kondisi, ia.catatan_temuan, ia.lokasi_area, ia.formulir_asli, ia.tindakan_rekomendasi,
+             ia.prioritas, ia.hfo_name, ia.icon, ia.bukti_foto, ia.tanggal_perbaikan,
+             ia.catatan_perbaikan, ia.diperbaiki_oleh, ia.dikirim_oleh, ia.tanggal_kirim,
+             ia.catatan_pengiriman, ia.status_alert, ia.alasan_reject,
+             ia.diverifikasi_oleh, ia.tanggal_verifikasi, ia.created_at, ia.updated_at,
+             COALESCE(i.form_code, '') AS form_code,
+             i.period AS inspection_period
+      FROM inspection_alerts ia
+      LEFT JOIN inspections i ON ia.inspection_id = i.id
       WHERE 1=1
     `;
     const params = [];
 
     // Filter Rig
     if (rig_no && rig_no !== 'ALL') {
-      sql += ' AND UPPER(rig_no) = UPPER(?)';
+      sql += ' AND UPPER(ia.rig_no) = UPPER(?)';
       params.push(rig_no);
     }
 
     // Filter Kondisi Alat ('Rusak' / 'Perlu Perawatan')
     if (status && status !== 'ALL') {
-      sql += ' AND LOWER(kondisi) = LOWER(?)';
+      sql += ' AND LOWER(ia.kondisi) = LOWER(?)';
       params.push(status);
     }
 
-    // Filter Status Tindak Lanjut ('OPEN', 'PENDING_REVIEW', 'CLOSED', 'REJECTED', 'ACTIVE')
+    // Filter Status Tindak Lanjut ('OPEN', 'IN_PROGRESS', 'PENDING_REVIEW', 'CLOSED', 'REJECTED', 'ACTIVE')
     if (status_alert && status_alert !== 'ALL') {
       if (status_alert === 'ACTIVE') {
-        sql += " AND status_alert IN ('OPEN', 'REJECTED', 'PENDING_REVIEW')";
+        sql += " AND ia.status_alert IN ('OPEN', 'IN_PROGRESS', 'PENDING_REVIEW', 'REJECTED')";
       } else if (status_alert === 'ACTION_REQUIRED' || status_alert === 'OPEN_OR_REJECTED') {
-        sql += " AND status_alert IN ('OPEN', 'REJECTED')";
+        sql += " AND ia.status_alert IN ('OPEN', 'IN_PROGRESS', 'REJECTED')";
       } else {
-        sql += ' AND status_alert = ?';
+        sql += ' AND ia.status_alert = ?';
         params.push(status_alert);
       }
     }
@@ -2248,11 +3361,11 @@ app.get('/api/inspections/alerts', async (req, res) => {
     // Filter Search
     if (search && search.trim()) {
       const q = `%${search.trim()}%`;
-      sql += ' AND (rig_no LIKE ? OR form_type LIKE ? OR komponen_alat LIKE ? OR catatan_temuan LIKE ? OR lokasi_area LIKE ?)';
+      sql += ' AND (ia.rig_no LIKE ? OR ia.form_type LIKE ? OR ia.komponen_alat LIKE ? OR ia.catatan_temuan LIKE ? OR ia.lokasi_area LIKE ?)';
       params.push(q, q, q, q, q);
     }
 
-    sql += ' ORDER BY CASE WHEN status_alert = "PENDING_REVIEW" THEN 1 WHEN status_alert = "OPEN" THEN 2 WHEN status_alert = "REJECTED" THEN 3 ELSE 4 END, updated_at DESC, created_at DESC';
+    sql += ' ORDER BY CASE WHEN ia.status_alert = "PENDING_REVIEW" THEN 1 WHEN ia.status_alert = "IN_PROGRESS" THEN 2 WHEN ia.status_alert = "OPEN" THEN 3 WHEN ia.status_alert = "REJECTED" THEN 4 ELSE 5 END, ia.updated_at DESC, ia.created_at DESC';
 
     const [rows] = await pool.query(sql, params);
 
@@ -2260,9 +3373,11 @@ app.get('/api/inspections/alerts', async (req, res) => {
     let countSql = `
       SELECT 
         COUNT(*) as total,
-        SUM(CASE WHEN status_alert IN ('OPEN', 'REJECTED') THEN 1 ELSE 0 END) as open_count,
+        SUM(CASE WHEN status_alert = 'OPEN' THEN 1 ELSE 0 END) as open_count,
+        SUM(CASE WHEN status_alert = 'IN_PROGRESS' THEN 1 ELSE 0 END) as in_progress_count,
         SUM(CASE WHEN status_alert = 'PENDING_REVIEW' THEN 1 ELSE 0 END) as pending_count,
         SUM(CASE WHEN status_alert = 'CLOSED' THEN 1 ELSE 0 END) as closed_count,
+        SUM(CASE WHEN status_alert = 'REJECTED' THEN 1 ELSE 0 END) as rejected_count,
         SUM(CASE WHEN LOWER(kondisi) = 'rusak' AND status_alert != 'CLOSED' THEN 1 ELSE 0 END) as critical_count,
         SUM(CASE WHEN LOWER(kondisi) = 'perlu perawatan' AND status_alert != 'CLOSED' THEN 1 ELSE 0 END) as maintenance_count,
         COUNT(DISTINCT CASE WHEN status_alert != 'CLOSED' THEN rig_no END) as rigs_impacted
@@ -2278,60 +3393,104 @@ app.get('/api/inspections/alerts', async (req, res) => {
     const counts = countRows[0] || {};
 
     const openCount = Number(counts.open_count || 0);
+    const inProgressCount = Number(counts.in_progress_count || 0);
     const pendingCount = Number(counts.pending_count || 0);
     const closedCount = Number(counts.closed_count || 0);
-    const activeCount = openCount + pendingCount;
+    const rejectedCount = Number(counts.rejected_count || 0);
+    const activeCount = openCount + inProgressCount + pendingCount + rejectedCount;
 
-    const formattedData = rows.map(r => ({
-      id: r.id,
-      inspectionId: r.inspection_id,
-      inspection_id: r.inspection_id,
-      tanggal: r.tanggal,
-      rigNo: r.rig_no,
-      rig_no: r.rig_no,
-      jenisInspeksi: r.form_type,
-      form_type: r.form_type,
-      icon: r.icon,
-      komponenAlat: r.komponen_alat,
-      komponen_alat: r.komponen_alat,
-      status: r.kondisi,
-      kondisi: r.kondisi,
-      catatanTeknisi: r.catatan_temuan,
-      catatan_temuan: r.catatan_temuan,
-      lokasiArea: r.lokasi_area,
-      lokasi_area: r.lokasi_area,
-      tindakan: r.tindakan_rekomendasi,
-      tindakan_rekomendasi: r.tindakan_rekomendasi,
-      prioritas: r.prioritas,
-      hfoName: r.hfo_name,
-      hfo_name: r.hfo_name,
-      // Closed-loop fields
-      buktiFoto: r.bukti_foto,
-      bukti_foto: r.bukti_foto,
-      tanggalPerbaikan: r.tanggal_perbaikan ? new Date(r.tanggal_perbaikan).toISOString().split('T')[0] : null,
-      tanggal_perbaikan: r.tanggal_perbaikan ? new Date(r.tanggal_perbaikan).toISOString().split('T')[0] : null,
-      catatanPerbaikan: r.catatan_perbaikan,
-      catatan_perbaikan: r.catatan_perbaikan,
-      diperbaikiOleh: r.diperbaiki_oleh,
-      diperbaiki_oleh: r.diperbaiki_oleh,
-      statusAlert: r.status_alert,
-      status_alert: r.status_alert,
-      alasanReject: r.alasan_reject,
-      alasan_reject: r.alasan_reject,
-      diverifikasiOleh: r.diverifikasi_oleh,
-      diverifikasi_oleh: r.diverifikasi_oleh,
-      tanggalVerifikasi: r.tanggal_verifikasi,
-      tanggal_verifikasi: r.tanggal_verifikasi,
-      created_at: r.created_at,
-      updated_at: r.updated_at
-    }));
+    const formattedData = rows.map(r => {
+      let m = null;
+      let y = null;
+      if (r.tanggal) {
+        const parts = String(r.tanggal).split('-');
+        if (parts.length >= 2) {
+          y = parseInt(parts[0], 10);
+          m = parseInt(parts[1], 10);
+        }
+      }
+      if ((!m || !y) && r.inspection_period) {
+        const parts = String(r.inspection_period).split('-');
+        if (parts.length >= 2) {
+          y = parseInt(parts[0], 10);
+          m = parseInt(parts[1], 10);
+        }
+      }
+      if ((!m || !y) && r.created_at) {
+        const d = new Date(r.created_at);
+        y = d.getFullYear();
+        m = d.getMonth() + 1;
+      }
+
+      return {
+        id: r.id,
+        inspectionId: r.inspection_id,
+        inspection_id: r.inspection_id,
+        tanggal: r.tanggal,
+        inspection_date: r.tanggal,
+        inspectionDate: r.tanggal,
+        month: m,
+        year: y,
+        rigNo: r.rig_no,
+        rig_no: r.rig_no,
+        rigName: r.rig_no,
+        rig_name: r.rig_no,
+        jenisInspeksi: r.form_type,
+        form_type: r.form_type,
+        form_code: r.form_code || null,
+        formCode: r.form_code || null,
+        icon: r.icon,
+        komponenAlat: r.komponen_alat,
+        komponen_alat: r.komponen_alat,
+        status: r.kondisi,
+        kondisi: r.kondisi,
+        catatanTeknisi: r.catatan_temuan,
+        catatan_temuan: r.catatan_temuan,
+        lokasiArea: r.lokasi_area,
+        lokasi_area: r.lokasi_area,
+        formulirAsli: r.formulir_asli || r.form_type,
+        formulir_asli: r.formulir_asli || r.form_type,
+        tindakan: r.tindakan_rekomendasi,
+        tindakan_rekomendasi: r.tindakan_rekomendasi,
+        prioritas: r.prioritas,
+        hfoName: r.hfo_name,
+        hfo_name: r.hfo_name,
+        // Closed-loop fields
+        buktiFoto: r.bukti_foto,
+        bukti_foto: r.bukti_foto,
+        tanggalPerbaikan: r.tanggal_perbaikan ? new Date(r.tanggal_perbaikan).toISOString().split('T')[0] : null,
+        tanggal_perbaikan: r.tanggal_perbaikan ? new Date(r.tanggal_perbaikan).toISOString().split('T')[0] : null,
+        catatanPerbaikan: r.catatan_perbaikan,
+        catatan_perbaikan: r.catatan_perbaikan,
+        diperbaikiOleh: r.diperbaiki_oleh,
+        diperbaiki_oleh: r.diperbaiki_oleh,
+        dikirimOleh: r.dikirim_oleh,
+        dikirim_oleh: r.dikirim_oleh,
+        tanggalKirim: r.tanggal_kirim ? new Date(r.tanggal_kirim).toISOString().split('T')[0] : null,
+        tanggal_kirim: r.tanggal_kirim ? new Date(r.tanggal_kirim).toISOString().split('T')[0] : null,
+        catatanPengiriman: r.catatan_pengiriman,
+        catatan_pengiriman: r.catatan_pengiriman,
+        statusAlert: r.status_alert,
+        status_alert: r.status_alert,
+        alasanReject: r.alasan_reject,
+        alasan_reject: r.alasan_reject,
+        diverifikasiOleh: r.diverifikasi_oleh,
+        diverifikasi_oleh: r.diverifikasi_oleh,
+        tanggalVerifikasi: r.tanggal_verifikasi,
+        tanggal_verifikasi: r.tanggal_verifikasi,
+        created_at: r.created_at,
+        updated_at: r.updated_at
+      };
+    });
 
     return res.json({
       success: true,
       total: Number(counts.total || 0),
       open_count: openCount,
+      in_progress_count: inProgressCount,
       pending_count: pendingCount,
       closed_count: closedCount,
+      rejected_count: rejectedCount,
       active_count: activeCount,
       critical_count: Number(counts.critical_count || 0),
       maintenance_count: Number(counts.maintenance_count || 0),
@@ -2343,6 +3502,48 @@ app.get('/api/inspections/alerts', async (req, res) => {
     return res.status(500).json({ success: false, message: 'Gagal mengambil data alert inspeksi: ' + err.message });
   }
 });
+
+// ── 8.2B ENDPOINT DISPATCH BARANG PENGGANTI OLEH ADMIN (OPEN -> IN_PROGRESS) ──
+const handleAlertDispatch = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { dikirim_oleh, dikirimOleh, tanggal_kirim, tanggalKirim, catatan_pengiriman, catatanPengiriman } = req.body;
+
+    const sender = dikirim_oleh || dikirimOleh || 'Administrator Besmindo';
+    const date = tanggal_kirim || tanggalKirim || new Date().toISOString().slice(0, 19).replace('T', ' ');
+    const notes = (catatan_pengiriman || catatanPengiriman || '').trim();
+
+    const [check] = await pool.query('SELECT id, rig_no, komponen_alat, status_alert FROM inspection_alerts WHERE id = ?', [id]);
+    if (check.length === 0) {
+      return res.status(404).json({ success: false, message: `Temuan alert dengan ID ${id} tidak ditemukan.` });
+    }
+
+    await pool.query(`
+      UPDATE inspection_alerts
+      SET 
+        status_alert = 'IN_PROGRESS',
+        dikirim_oleh = ?,
+        tanggal_kirim = ?,
+        catatan_pengiriman = ?,
+        updated_at = NOW()
+      WHERE id = ?
+    `, [sender, date, notes, id]);
+
+    const [updated] = await pool.query('SELECT * FROM inspection_alerts WHERE id = ?', [id]);
+
+    return res.json({
+      success: true,
+      message: 'Status alert berhasil diubah menjadi IN_PROGRESS (Barang Pengganti Dikirim).',
+      data: updated[0]
+    });
+  } catch (err) {
+    console.error('Error in /api/inspections/alerts/:id/dispatch:', err);
+    return res.status(500).json({ success: false, message: 'Gagal mencatat pengiriman barang: ' + err.message });
+  }
+};
+
+app.put('/api/inspections/alerts/:id/dispatch', handleAlertDispatch);
+app.post('/api/inspections/alerts/:id/dispatch', handleAlertDispatch);
 
 // ── 8.3 ENDPOINT SUBMIT LAPORAN PERBAIKAN OLEH HSO RIG ──
 const handleRepairSubmission = async (req, res) => {
@@ -2625,6 +3826,20 @@ app.post('/api/inspections', async (req, res) => {
       if (!tanggal || String(tanggal).trim().length < 4) {
         return res.status(400).json({ success: false, message: 'Validasi Gagal: Tanggal inspeksi wajib diisi sebelum submit final!' });
       }
+
+      const lastInspectionDate = payload.last_inspection_date 
+        || payload.lastInspectionDate 
+        || payload.lastInspection 
+        || payload.meta?.lastInspectionDate 
+        || payload.meta?.lastInspection 
+        || payload.meta?.last_inspection_date;
+      if (!lastInspectionDate || String(lastInspectionDate).trim().length < 4) {
+        return res.status(400).json({
+          success: false,
+          message: 'Validasi Gagal: Tanggal Pemeriksaan Terakhir (Last Inspection Date) wajib diisi sebelum formulir dapat disubmit.'
+        });
+      }
+
       if (!hfo_name && !tool_pusher_name) {
         return res.status(400).json({ success: false, message: 'Validasi Gagal: Nama penanggung jawab (Pemeriksa atau Tool Pusher) wajib diisi sebelum submit final!' });
       }
@@ -2699,38 +3914,23 @@ app.post('/api/inspections', async (req, res) => {
 
       const [check] = await pool.query('SELECT status, status_laporan, catatan_admin FROM inspections WHERE id = ?', [existingId]);
       
+      const currentStatus = check.length > 0 ? check[0].status : 'draft';
       const currentStatusLaporan = check.length > 0 ? (check[0].status_laporan || 'Draft') : 'Draft';
-      const isRevisionMode = currentStatusLaporan === 'Revision';
+      const isAlreadySubmitted = currentStatus === 'submitted' || currentStatusLaporan === 'Submitted';
 
-      // Cegah edit jika sudah disubmit/approved KECUALI sedang dalam mode Revisi atau user adalah Admin
-      if (check.length > 0 && check[0].status === 'submitted' && !isAdminUser && !isRevisionMode && currentStatusLaporan !== 'Draft') {
-        return res.json({
-          success: true,
-          message: 'Inspeksi telah disubmit final dan terkunci untuk User (Read-Only)',
-          id: existingId,
-          status: 'submitted',
-          status_laporan: currentStatusLaporan,
-          locked: true
+      // ANTI-BYPASS SERVER-SIDE SECURITY CHECK:
+      // Jika status di database sudah SUBMITTED dan request bukan dari Admin, TOLAK DENGAN HTTP 403 FORBIDDEN!
+      if (check.length > 0 && isAlreadySubmitted && !isAdminUser) {
+        return res.status(403).json({
+          success: false,
+          message: 'Formulir yang sudah disubmit tidak dapat diedit lagi oleh user. Hanya Admin yang dapat melakukan perubahan.'
         });
       }
 
-      let finalStatusLaporan = currentStatusLaporan;
-      let finalCatatanAdmin = check.length > 0 ? check[0].catatan_admin : null;
-
-      if (status === 'submitted') {
-        // User submit final atau kirim ulang setelah revisi
-        finalStatusLaporan = 'Submitted';
-        finalCatatanAdmin = null; // Reset/kosongkan catatan revisi setelah dikirim ulang oleh rig
-      } else if (isRevisionMode) {
-        // User sedang mengedit selama periode revisi, status laporan tetap 'Revision'
-        finalStatusLaporan = 'Revision';
-      } else if (payload.status_laporan) {
-        finalStatusLaporan = payload.status_laporan;
-      }
-
-      const finalStatusToSave = (status === 'submitted' || (!isRevisionMode && check.length > 0 && check[0].status === 'submitted')) 
-        ? 'submitted' 
-        : 'draft';
+      // Jika Admin mengedit formulir yang sudah disubmit atau User submit final, status tetap 'Submitted'
+      const finalStatusLaporan = (isAlreadySubmitted || status === 'submitted') ? 'Submitted' : 'Draft';
+      const finalStatusToSave = (isAlreadySubmitted || status === 'submitted') ? 'submitted' : 'draft';
+      const finalCatatanAdmin = null;
 
       const updateQuery = `
         UPDATE inspections SET
@@ -2822,16 +4022,25 @@ app.post('/api/inspections', async (req, res) => {
         }
       }
 
+      // Sinkronisasi otomatis temuan alert ke database secara real-time
+      try {
+        await syncAlertsToDatabase(pool);
+      } catch (alertSyncErr) {
+        console.error('Error saat real-time syncAlertsToDatabase (update):', alertSyncErr.message);
+      }
+
       return res.json({
         success: true,
-        message: status === 'submitted' 
-          ? (isRevisionMode ? 'Laporan berhasil diperbaiki dan resmi dikirim ulang ke Admin!' : 'Inspeksi berhasil disimpan final dan resmi terkirim!') 
+        message: isAdminUser && isAlreadySubmitted
+          ? 'Perubahan laporan berhasil disimpan oleh Admin'
+          : status === 'submitted' 
+          ? 'Inspeksi berhasil disimpan final dan resmi terkirim!' 
           : 'Perubahan otomatis tersimpan sebagai draft.',
         id: existingId,
         status: finalStatusToSave,
         status_laporan: finalStatusLaporan,
         catatan_admin: finalCatatanAdmin,
-        locked: status === 'submitted'
+        locked: finalStatusToSave === 'submitted'
       });
     }
 
@@ -2901,6 +4110,13 @@ app.post('/api/inspections', async (req, res) => {
       }
     }
 
+    // Sinkronisasi otomatis temuan alert ke database secara real-time
+    try {
+      await syncAlertsToDatabase(pool);
+    } catch (alertSyncErr) {
+      console.error('Error saat real-time syncAlertsToDatabase (insert):', alertSyncErr.message);
+    }
+
     return res.status(201).json({
       success: true,
       message: status === 'submitted' 
@@ -2949,6 +4165,10 @@ app.put('/api/inspections/:id', authenticateToken, async (req, res) => {
     const formDataJson = JSON.stringify(payload);
     await pool.query('UPDATE inspections SET form_data = ?, updated_at = NOW() WHERE id = ?', [formDataJson, id]);
 
+    try {
+      await syncAlertsToDatabase(pool);
+    } catch (sErr) {}
+
     return res.json({ success: true, message: 'Inspeksi berhasil diperbarui' });
   } catch (err) {
     console.error('Error updating inspection:', err);
@@ -2962,6 +4182,7 @@ app.delete('/api/inspections/:id', requireAdmin, async (req, res) => {
     const { id } = req.params;
     await pool.query('DELETE FROM inspections WHERE id = ?', [id]);
     await pool.query('DELETE FROM harness_inspections WHERE inspection_id = ?', [id]);
+    await pool.query('DELETE FROM inspection_alerts WHERE inspection_id = ?', [id]);
     res.json({ success: true, message: 'Inspeksi berhasil dihapus' });
   } catch (err) {
     console.error('Error deleting inspection:', err);
@@ -2969,78 +4190,12 @@ app.delete('/api/inspections/:id', requireAdmin, async (req, res) => {
   }
 });
 
-// ── APPROVAL WORKFLOW: REVIEW & PERSETUJUAN LAPORAN (ADMIN) ────────
+// ── APPROVAL WORKFLOW: REVIEW & PERSETUJUAN LAPORAN (ALUR REVISI DINONAKTIFKAN) ────────
 const handleReportReview = async (req, res) => {
-  try {
-    const { id } = req.params;
-    const { status_laporan, catatan_admin } = req.body || {};
-
-    if (!id) {
-      return res.status(400).json({ success: false, message: 'ID laporan wajib disertakan' });
-    }
-
-    // Normalisasi status review (case-insensitive) - Sesuai kaidah K3 & Management by Exception:
-    // Submitted = otomatis sah/selesai. Admin hanya mengirim 'Revision' saat ada perbaikan.
-    const validMap = {
-      'revision': 'Revision',
-      'submitted': 'Submitted',
-      'draft': 'Draft',
-      'approved': 'Submitted' // Kompatibilitas mundur: 'approved' langsung disetarakan dengan 'Submitted'
-    };
-    const normKey = (status_laporan || '').toLowerCase().trim();
-    const finalStatus = validMap[normKey];
-
-    if (!finalStatus) {
-      return res.status(400).json({ 
-        success: false, 
-        message: "Status laporan tidak valid. Pilihan: 'Revision', 'Submitted', 'Draft'" 
-      });
-    }
-
-    if (finalStatus === 'Revision' && (!catatan_admin || !String(catatan_admin).trim())) {
-      return res.status(400).json({
-        success: false,
-        message: 'Catatan perbaikan wajib diisi oleh Admin saat mengembalikan (revisi) laporan!'
-      });
-    }
-
-    const [check] = await pool.query('SELECT * FROM inspections WHERE id = ?', [id]);
-    if (check.length === 0) {
-      return res.status(404).json({ success: false, message: 'Data inspeksi tidak ditemukan' });
-    }
-
-    const cleanNote = catatan_admin ? String(catatan_admin).trim() : null;
-    
-    // Status sinkron: Jika 'Revision', status utama diubah jadi 'draft' agar user rig dapat mengedit kembali.
-    // Jika 'Submitted', status utama dipastikan 'submitted'.
-    const syncStatus = (finalStatus === 'Revision') ? 'draft' : 'submitted';
-
-    await pool.query(`
-      UPDATE inspections SET
-        status = ?,
-        status_laporan = ?,
-        catatan_admin = ?,
-        updated_at = NOW()
-      WHERE id = ?
-    `, [syncStatus, finalStatus, cleanNote, id]);
-
-    return res.json({
-      success: true,
-      message: `Laporan berhasil diperbarui dengan status: ${finalStatus}`,
-      data: {
-        id: Number(id),
-        status: syncStatus,
-        status_laporan: finalStatus,
-        catatan_admin: cleanNote
-      }
-    });
-  } catch (err) {
-    console.error('Error saat review laporan:', err);
-    return res.status(500).json({
-      success: false,
-      message: 'Gagal memperbarui status review laporan: ' + err.message
-    });
-  }
+  return res.status(400).json({
+    success: false,
+    message: 'Alur revisi telah dihapus. Seluruh laporan yang disubmit oleh User langsung sah dan terkunci permanen. Hanya Admin yang dapat mengedit laporan secara langsung.'
+  });
 };
 
 app.put('/api/reports/:id/review', handleReportReview);
@@ -3068,7 +4223,406 @@ app.get('/api/harness-items/:rigNo/:month/:year', async (req, res) => {
   }
 });
 
-// ── 10. JALANKAN SERVER ──────────────────────────────────────────
+// ── 10. ENDPOINT DYNAMIC FORM TEMPLATES (BUILDER & SCHEMAS) ──────
+// 9 Form Standar K3 PT Besmindo & Formulir Kustom dikelola melalui builder jika ingin dimodifikasi
+const LEGACY_FORM_IDS = ['apar', 'apd', 'eyewash', 'firstaid', 'harness', 'oxigent', 'scba', 'spillkit', 'stretcher'];
+const DEFAULT_FORM_TEMPLATES = [];
+let inMemoryFormTemplates = [];
+
+app.get('/api/form-templates', async (req, res) => {
+  try {
+    const [rows] = await pool.query('SELECT * FROM form_templates ORDER BY updated_at DESC');
+    const allRows = rows || [];
+    if (allRows.length > 0) {
+      const formatted = allRows.map(r => {
+        let parsed = null;
+        try {
+          parsed = typeof r.fields_schema === 'string' ? JSON.parse(r.fields_schema) : r.fields_schema;
+        } catch (e) {}
+        const isObj = parsed && !Array.isArray(parsed) && typeof parsed === 'object';
+        const layoutType = isObj ? (parsed.layout_type || 'standard_list') : 'standard_list';
+        const matrixConfig = isObj ? parsed.matrix_config : null;
+        const columns = isObj ? (parsed.columns || []) : [];
+        const matrixRows = isObj ? (parsed.rows || parsed.fields || []) : [];
+        const fields = isObj ? (parsed.fields || parsed.rows || []) : (Array.isArray(parsed) ? parsed : []);
+
+        return {
+          id: r.id,
+          formCode: r.form_code,
+          formName: r.form_name,
+          formTitle: r.form_name,
+          category: r.category,
+          description: r.description,
+          version: r.version,
+          status: r.status,
+          updatedAt: r.updated_at ? r.updated_at.toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
+          layout_type: layoutType,
+          matrix_config: matrixConfig,
+          columns: columns,
+          rows: matrixRows,
+          fields: fields
+        };
+      });
+      return res.json({ success: true, data: formatted });
+    }
+    const memCustom = inMemoryFormTemplates || [];
+    return res.json({ success: true, data: memCustom });
+  } catch (err) {
+    console.error('Error fetching form_templates from db, returning memory cache:', err.message);
+    const memCustom = inMemoryFormTemplates || [];
+    return res.json({ success: true, data: memCustom });
+  }
+});
+
+app.post('/api/form-templates', async (req, res) => {
+  try {
+    const { id, formCode, formName, formTitle, category, description, version, status, fields, rigStandard, layout_type, matrix_config, rows, columns } = req.body || {};
+    const finalId = id || `frm-${Date.now()}`;
+    const finalCode = formCode || `FRM-BMS-${Date.now().toString().slice(-4)}`;
+    const finalName = formTitle || formName || 'Formulir K3 Baru';
+    const finalCat = category || 'Inspeksi K3';
+    const finalDesc = description || '';
+    const finalVer = version || '1.0.0';
+    const finalStatus = (status === 'Aktif') ? 'Aktif' : ((status === 'Diarsipkan') ? 'Diarsipkan' : 'Draft');
+    const finalFields = Array.isArray(fields) ? fields : [];
+    const finalColumns = Array.isArray(columns) ? columns : [];
+    const finalLayoutType = layout_type || (finalColumns.length > 0 ? 'universal_grid' : 'standard_list');
+    const finalMatrixConfig = matrix_config || null;
+    const finalRows = Array.isArray(rows) ? rows : (finalLayoutType === 'weekly_matrix' ? finalFields : []);
+
+    const schemaToSave = (finalLayoutType === 'universal_grid')
+      ? JSON.stringify({
+          layout_type: 'universal_grid',
+          columns: finalColumns,
+          rows: finalRows,
+          fields: finalFields
+        })
+      : (finalLayoutType === 'weekly_matrix')
+      ? JSON.stringify({
+          layout_type: 'weekly_matrix',
+          matrix_config: finalMatrixConfig,
+          rows: finalRows,
+          fields: finalFields
+        })
+      : JSON.stringify(finalFields);
+
+    const newTemplate = {
+      id: finalId,
+      formCode: finalCode,
+      formName: finalName,
+      formTitle: finalName,
+      category: finalCat,
+      description: finalDesc,
+      version: finalVer,
+      status: finalStatus,
+      rigStandard: rigStandard || 'API Spec & SOP BMS',
+      updatedAt: new Date().toISOString().split('T')[0],
+      layout_type: finalLayoutType,
+      matrix_config: finalMatrixConfig,
+      columns: finalColumns,
+      rows: finalRows,
+      fields: finalFields
+    };
+
+    const idx = inMemoryFormTemplates.findIndex(t => t.id === finalId || t.formCode === finalCode);
+    if (idx >= 0) {
+      inMemoryFormTemplates[idx] = newTemplate;
+    } else {
+      inMemoryFormTemplates.unshift(newTemplate);
+    }
+
+    try {
+      await pool.query(`
+        INSERT INTO form_templates (id, form_code, form_name, category, description, version, status, fields_schema)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+        ON DUPLICATE KEY UPDATE
+          form_name = VALUES(form_name),
+          category = VALUES(category),
+          description = VALUES(description),
+          version = VALUES(version),
+          status = VALUES(status),
+          fields_schema = VALUES(fields_schema),
+          updated_at = NOW()
+      `, [finalId, finalCode, finalName, finalCat, finalDesc, finalVer, finalStatus, schemaToSave]);
+    } catch (dbErr) {
+      console.warn('DB save warning for form_templates (using memory store):', dbErr.message);
+    }
+
+    // Sinkronisasi otomatis temuan alert ke database secara real-time
+    try {
+      await syncAlertsToDatabase(pool);
+    } catch (alertSyncErr) {
+      console.error('Error saat real-time syncAlertsToDatabase (insert):', alertSyncErr.message);
+    }
+
+    return res.status(201).json({
+      success: true,
+      message: `Formulir "${finalName}" berhasil disimpan sebagai ${finalStatus}`,
+      data: newTemplate
+    });
+  } catch (err) {
+    console.error('Error creating form template:', err);
+    return res.status(500).json({ success: false, message: 'Gagal menyimpan template form: ' + err.message });
+  }
+});
+
+app.put('/api/form-templates/:id', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const { formCode, formName, formTitle, category, description, version, status, fields, rigStandard, layout_type, matrix_config, rows, columns } = req.body || {};
+    const finalName = formTitle || formName || 'Formulir K3';
+    const finalStatus = (status === 'Aktif') ? 'Aktif' : 'Draft';
+    const finalFields = Array.isArray(fields) ? fields : [];
+    const finalColumns = Array.isArray(columns) ? columns : [];
+    const finalLayoutType = layout_type || (finalColumns.length > 0 ? 'universal_grid' : 'standard_list');
+    const finalMatrixConfig = matrix_config || null;
+    const finalRows = Array.isArray(rows) ? rows : (finalLayoutType === 'weekly_matrix' ? finalFields : []);
+
+    const schemaToSave = (finalLayoutType === 'universal_grid')
+      ? JSON.stringify({
+          layout_type: 'universal_grid',
+          columns: finalColumns,
+          rows: finalRows,
+          fields: finalFields
+        })
+      : (finalLayoutType === 'weekly_matrix')
+      ? JSON.stringify({
+          layout_type: 'weekly_matrix',
+          matrix_config: finalMatrixConfig,
+          rows: finalRows,
+          fields: finalFields
+        })
+      : JSON.stringify(finalFields);
+
+    const updatedTemplate = {
+      id,
+      formCode: formCode || 'FRM-HSE-MOD',
+      formName: finalName,
+      formTitle: finalName,
+      category: category || 'Inspeksi K3',
+      description: description || '',
+      version: version || '1.0.0',
+      status: finalStatus,
+      rigStandard: rigStandard || 'API Spec & SOP BMS',
+      updatedAt: new Date().toISOString().split('T')[0],
+      layout_type: finalLayoutType,
+      matrix_config: finalMatrixConfig,
+      columns: finalColumns,
+      rows: finalRows,
+      fields: finalFields
+    };
+
+    const idx = inMemoryFormTemplates.findIndex(t => t.id === id);
+    if (idx >= 0) {
+      inMemoryFormTemplates[idx] = updatedTemplate;
+    } else {
+      inMemoryFormTemplates.unshift(updatedTemplate);
+    }
+
+    try {
+      await pool.query(`
+        UPDATE form_templates SET
+          form_name = ?,
+          category = ?,
+          description = ?,
+          version = ?,
+          status = ?,
+          fields_schema = ?,
+          updated_at = NOW()
+        WHERE id = ?
+      `, [finalName, category, description, version, finalStatus, schemaToSave, id]);
+    } catch (dbErr) {
+      console.warn('DB update warning for form_templates:', dbErr.message);
+    }
+
+    return res.json({
+      success: true,
+      message: `Formulir "${finalName}" berhasil diperbarui sebagai ${finalStatus}`,
+      data: updatedTemplate
+    });
+  } catch (err) {
+    console.error('Error updating form template:', err);
+    return res.status(500).json({ success: false, message: 'Gagal memperbarui template form: ' + err.message });
+  }
+});
+
+app.get('/api/form-templates/:codeOrId', async (req, res) => {
+  try {
+    const { codeOrId } = req.params;
+    const decoded = decodeURIComponent(codeOrId);
+
+    const [rows] = await pool.query(
+      'SELECT * FROM form_templates WHERE id = ? OR form_code = ? LIMIT 1',
+      [decoded, decoded]
+    );
+
+    if (rows && rows.length > 0) {
+      const r = rows[0];
+      let parsed = null;
+      try {
+        parsed = typeof r.fields_schema === 'string' ? JSON.parse(r.fields_schema) : r.fields_schema;
+      } catch (e) {}
+      const isObj = parsed && !Array.isArray(parsed) && typeof parsed === 'object';
+      const layoutType = isObj ? (parsed.layout_type || 'standard_list') : 'standard_list';
+      const matrixConfig = isObj ? parsed.matrix_config : null;
+      const columns = isObj ? (parsed.columns || []) : [];
+      const matrixRows = isObj ? (parsed.rows || parsed.fields || []) : [];
+      const fields = isObj ? (parsed.fields || parsed.rows || []) : (Array.isArray(parsed) ? parsed : []);
+
+      const formatted = {
+        id: r.id,
+        formCode: r.form_code,
+        formName: r.form_name,
+        formTitle: r.form_name,
+        category: r.category,
+        description: r.description,
+        version: r.version,
+        status: r.status,
+        updatedAt: r.updated_at ? r.updated_at.toISOString().split('T')[0] : new Date().toISOString().split('T')[0],
+        layout_type: layoutType,
+        matrix_config: matrixConfig,
+        columns: columns,
+        rows: matrixRows,
+        fields: fields
+      };
+      return res.json({ success: true, data: formatted });
+    }
+
+    const mem = inMemoryFormTemplates.find(t => t.id === decoded || t.formCode === decoded);
+    if (mem) {
+      return res.json({ success: true, data: mem });
+    }
+
+    return res.status(404).json({ success: false, message: 'Template tidak ditemukan' });
+  } catch (err) {
+    console.error('Error fetching single form template:', err);
+    return res.status(500).json({ success: false, message: 'Gagal memuat template: ' + err.message });
+  }
+});
+
+// ── HARD DELETE DENGAN VERIFIKASI KEAMANAN (PASSWORD PROTECTED) ──
+const handleSecureHardDelete = async (req, res) => {
+  try {
+    const { id } = req.params;
+    const adminPassword = (
+      req.body?.admin_password || 
+      req.headers['x-admin-password'] || 
+      req.query?.admin_password || 
+      ''
+    ).trim();
+
+    // 1. Verifikasi Kehadiran Sandi
+    if (!adminPassword) {
+      return res.status(401).json({
+        success: false,
+        message: 'Sandi Administrator wajib diisi untuk melakukan tindakan kritis ini!'
+      });
+    }
+
+    // 2. Cek apakah template ada di database
+    const [rows] = await pool.query('SELECT * FROM form_templates WHERE id = ? LIMIT 1', [id]);
+    if (!rows || rows.length === 0) {
+      return res.status(404).json({
+        success: false,
+        message: 'Template formulir tidak ditemukan.'
+      });
+    }
+
+    const template = rows[0];
+
+    // 3. Kebijakan Keamanan: Form HANYA boleh dihapus jika sudah berstatus 'Diarsipkan'
+    if (template.status !== 'Diarsipkan') {
+      return res.status(400).json({
+        success: false,
+        message: 'Kebijakan Keamanan: Formulir HANYA dapat dihapus permanen jika sudah berstatus "Diarsipkan"!'
+      });
+    }
+
+    // 4. Verifikasi Password Administrator terhadap DB users
+    const [admins] = await pool.query("SELECT * FROM users WHERE role = 'admin' OR username = 'admin_besmindo'");
+    let isPasswordValid = false;
+
+    for (const adm of admins) {
+      if (adm.password === adminPassword) {
+        isPasswordValid = true;
+        break;
+      }
+      if (adm.password && (adm.password.startsWith('$2a$') || adm.password.startsWith('$2b$'))) {
+        try {
+          if (await bcrypt.compare(adminPassword, adm.password)) {
+            isPasswordValid = true;
+            break;
+          }
+        } catch (bcErr) {}
+      }
+    }
+
+    // Fallback master admin env / default
+    if (!isPasswordValid) {
+      const masterPass = process.env.ADMIN_PASSWORD || 'adminbesmindo';
+      if (adminPassword === masterPass) {
+        isPasswordValid = true;
+      }
+    }
+
+    if (!isPasswordValid) {
+      return res.status(401).json({
+        success: false,
+        message: 'Sandi Administrator tidak valid!'
+      });
+    }
+
+    // 5. Eksekusi Hard Delete Permanen
+    await pool.query('DELETE FROM form_templates WHERE id = ?', [id]);
+    inMemoryFormTemplates = inMemoryFormTemplates.filter(t => t.id !== id);
+
+    console.log(`[AUDIT SECURITY] Hard Delete berhasil untuk master form: [${id}] "${template.form_name}"`);
+
+    return res.json({
+      success: true,
+      message: `Master form "${template.form_name}" (${template.form_code}) BERHASIL DIHAPUS PERMANEN dari database.`
+    });
+  } catch (err) {
+    console.error('Error in hard delete form template:', err);
+    return res.status(500).json({
+      success: false,
+      message: 'Gagal mengeksekusi penghapusan permanen: ' + err.message
+    });
+  }
+};
+
+app.delete('/api/form-templates/:id', handleSecureHardDelete);
+app.post('/api/form-templates/:id/permanent-delete', handleSecureHardDelete);
+
+app.put('/api/form-templates/:id/archive', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const idx = inMemoryFormTemplates.findIndex(t => t.id === id);
+    if (idx >= 0) inMemoryFormTemplates[idx].status = 'Diarsipkan';
+
+    await pool.query("UPDATE form_templates SET status = 'Diarsipkan', updated_at = NOW() WHERE id = ?", [id]);
+    return res.json({ success: true, message: 'Template formulir berhasil diarsipkan' });
+  } catch (err) {
+    console.error('Error in /api/form-templates/:id/archive:', err);
+    return res.status(500).json({ success: false, message: 'Gagal mengarsipkan template: ' + err.message });
+  }
+});
+
+app.put('/api/form-templates/:id/restore', async (req, res) => {
+  try {
+    const { id } = req.params;
+    const idx = inMemoryFormTemplates.findIndex(t => t.id === id);
+    if (idx >= 0) inMemoryFormTemplates[idx].status = 'Aktif';
+
+    await pool.query("UPDATE form_templates SET status = 'Aktif', updated_at = NOW() WHERE id = ?", [id]);
+    return res.json({ success: true, message: 'Template formulir berhasil diaktifkan kembali' });
+  } catch (err) {
+    console.error('Error in /api/form-templates/:id/restore:', err);
+    return res.status(500).json({ success: false, message: 'Gagal memulihkan template: ' + err.message });
+  }
+});
+
+// ── 11. JALANKAN SERVER ──────────────────────────────────────────
 app.listen(PORT, () => {
   console.log(`====================================================`);
   console.log(`🚀 Server Backend BMS HSE aktif di port: ${PORT}`);

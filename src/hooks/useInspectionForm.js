@@ -5,6 +5,7 @@ import { exportToPdf, exportToExcel } from '../utils/exportUtils';
 import { API_BASE_URL } from '../constants/periodConstants';
 import { validateInspectionSignatures } from '../components/forms/DigitalSignatureSection';
 import { validateInspectionFormStrict } from '../components/forms/ValidationModal';
+import { validateFormDamagedItemsRemarks } from '../utils/formValidationUtils';
 
 /**
  * useInspectionForm
@@ -39,15 +40,21 @@ export function useInspectionForm({
 
   const [recordId, setRecordId]         = useState(null);
   const [status, setStatus]             = useState('draft'); // 'draft' | 'submitted'
-  const [statusLaporan, setStatusLaporan] = useState('Draft'); // 'Draft' | 'Submitted' | 'Approved' | 'Revision'
+  const [statusLaporan, setStatusLaporan] = useState('Draft'); // 'Draft' | 'Submitted'
   const [catatanAdmin, setCatatanAdmin]   = useState('');
-  const [isLocked, setIsLocked]         = useState(false);
   const [adminEditMode, setAdminEditMode] = useState(false);
   const [submitting, setSubmitting]     = useState(false);
   const [saveState, setSaveState]       = useState('idle'); // 'idle' | 'saving' | 'saved' | 'error'
   const [message, setMessage]           = useState({ type: '', text: '' });
   const [initialLoaded, setInitialLoaded] = useState(false);
   const [initialData, setInitialData]   = useState(null);
+
+  // ── Logika Kontrol Akses Terpusat (RBAC) ──
+  // User Biasa (Rig/HFO): Terkunci permanen (isReadOnly = true) begitu status SUBMITTED.
+  // Admin: Terkunci (Read-Only) saat pertama dibuka, terbuka untuk edit hanya saat adminEditMode = true.
+  const isSubmitted = status === 'submitted' || statusLaporan === 'Submitted';
+  const isReadOnly  = isSubmitted && (!isAdmin || !adminEditMode);
+  const isLocked    = isReadOnly;
 
   const debounceTimerRef = useRef(null);
   const isFirstRender    = useRef(true);
@@ -98,31 +105,15 @@ export function useInspectionForm({
           setStatusLaporan(rowStatusLaporan);
           setCatatanAdmin(rowCatatanAdmin);
 
-          // RBAC & Approval Workflow Logic:
-          // 1. Jika 'Revision': KUNCI DIBUKA (isLocked = false) agar User Rig DAPAT MENGEDIT KEMBALI formulir!
-          // 2. Jika 'Approved': Terkunci untuk User Rig (Admin tetap punya akses pengawasan)
-          // 3. Jika 'Submitted': Terkunci untuk User Rig, mode edit terbuka bagi Admin
-          if (rowStatusLaporan === 'Revision') {
-            setIsLocked(false);
-            setAdminEditMode(isAdmin);
-          } else if (rowStatusLaporan === 'Approved') {
-            if (isAdmin) {
-              setIsLocked(false);
-              setAdminEditMode(true);
-            } else {
-              setIsLocked(true);
-              setAdminEditMode(false);
-            }
-          } else if (isSub) {
-            if (isAdmin) {
-              setIsLocked(false);
-              setAdminEditMode(true);
-            } else {
-              setIsLocked(true);
-              setAdminEditMode(false);
-            }
+          // RBAC: Jika status submitted/final, form otomatis terkunci (Read-Only)
+          // Admin awalnya melihat dalam mode Read-Only, dan dapat mengklik 'Edit Formulir' untuk membuka form
+          if (isSub || rowStatusLaporan === 'Submitted' || rowStatusLaporan === 'Approved') {
+            setStatus('submitted');
+            setStatusLaporan('Submitted');
+            setAdminEditMode(false);
           } else {
-            setIsLocked(false);
+            setStatus(row.status || 'draft');
+            setStatusLaporan(rowStatusLaporan || 'Draft');
             setAdminEditMode(false);
           }
 
@@ -131,10 +122,13 @@ export function useInspectionForm({
             const savedMeta = row.form_data.meta;
             const hfo = savedMeta.inspectedBy || savedMeta.hfoName || savedMeta.hfo_name || row.hfo_name || '';
             const tp = savedMeta.acknowledgedBy || savedMeta.toolPusherName || savedMeta.tool_pusher_name || row.tool_pusher_name || '';
+            const lastInsp = savedMeta.lastInspectionDate || savedMeta.lastInspection || row.last_inspection_date || '';
             setMeta(prev => ({
               ...prev,
               ...savedMeta,
               period: effectivePeriod,
+              lastInspectionDate: lastInsp || prev.lastInspectionDate || '',
+              lastInspection: lastInsp || prev.lastInspection || '',
               inspectedBy: hfo,
               acknowledgedBy: tp,
               hfoName: hfo,
@@ -144,10 +138,13 @@ export function useInspectionForm({
           } else if (row.tanggal) {
             const hfo = row.hfo_name || '';
             const tp = row.tool_pusher_name || '';
+            const lastInsp = row.last_inspection_date || '';
             setMeta(prev => ({
               ...prev,
               period:         effectivePeriod,
               tanggal:        row.tanggal            || prev.tanggal,
+              lastInspectionDate: lastInsp           || prev.lastInspectionDate || '',
+              lastInspection:     lastInsp           || prev.lastInspection || '',
               lokasi:         row.lokasi             || prev.lokasi,
               statusRig:      row.status_rig         || prev.statusRig,
               rekomendasi:    row.rekomendasi        || prev.rekomendasi,
@@ -171,16 +168,11 @@ export function useInspectionForm({
           }
 
           // ── Pesan status ────────────────────────────────────────────────────
-          if (rowStatusLaporan === 'Revision') {
-            setMessage({
-              type: 'warning',
-              text: `⚠️ Perhatian: Laporan dikembalikan oleh Admin untuk direvisi. Catatan: "${rowCatatanAdmin || 'Harap periksa dan lengkapi kembali data'}"`,
-            });
-          } else if (isSub || rowStatusLaporan === 'Submitted' || rowStatusLaporan === 'Approved') {
+          if (isSub || rowStatusLaporan === 'Submitted' || rowStatusLaporan === 'Approved') {
             if (isAdmin) {
               setMessage({
                 type: 'info',
-                text: `Mode Admin: Data Rig ${effectiveRigNo} (${effectiveMonth}/${effectiveYear}) berstatus Submitted (Sah). Anda dapat mengembalikannya untuk direvisi jika ditemukan ketidaksesuaian.`,
+                text: `Laporan Rig ${effectiveRigNo} periode ${effectiveMonth}/${effectiveYear} telah disubmit (Sah). Mode Pratinjau Read-Only aktif. Klik "Edit Formulir" untuk mengubah data.`,
               });
             } else {
               setMessage({
@@ -232,7 +224,6 @@ export function useInspectionForm({
     setStatus('draft');
     setStatusLaporan('Draft');
     setCatatanAdmin('');
-    setIsLocked(false);
     setAdminEditMode(false);
     setMessage({ type: '', text: '' });
     isFirstRender.current = true;
@@ -282,6 +273,7 @@ export function useInspectionForm({
         month:            effectiveMonth,
         year:             effectiveYear,
         tanggal:          tanggalToSend,
+        last_inspection_date: meta.lastInspectionDate || meta.lastInspection || null,
         lokasi:           meta.lokasi           || '',
         status_rig:       meta.statusRig        || '',
         rekomendasi:      meta.rekomendasi || meta.remarks || '',
@@ -294,6 +286,8 @@ export function useInspectionForm({
           ...meta,
           period:         effectivePeriod,
           tanggal:        tanggalToSend,
+          lastInspectionDate: meta.lastInspectionDate || meta.lastInspection || '',
+          lastInspection:     meta.lastInspectionDate || meta.lastInspection || '',
           inspectedBy:    hfo,
           acknowledgedBy: tp,
           hfoName:        hfo,
@@ -318,25 +312,20 @@ export function useInspectionForm({
       if (data.id) setRecordId(data.id);
 
       if (customStatus === 'submitted' || (isAdmin && status === 'submitted')) {
-        const wasRevision = statusLaporan === 'Revision';
         setStatus('submitted');
         setStatusLaporan('Submitted');
         setCatatanAdmin('');
         if (isAdmin) {
-          setIsLocked(false);
-          setAdminEditMode(true);
-          setMessage({
-            type: 'success',
-            text: '✓ Pembaruan data inspeksi berhasil disimpan oleh Admin ke database MySQL!',
-          });
-        } else {
-          setIsLocked(true);
           setAdminEditMode(false);
           setMessage({
             type: 'success',
-            text: wasRevision
-              ? '✓ Laporan revisi berhasil dikirim ulang ke Admin dan kembali menunggu persetujuan!'
-              : '✓ Inspeksi berhasil disimpan final dan resmi terkirim ke Admin!',
+            text: 'Perubahan laporan berhasil disimpan oleh Admin',
+          });
+        } else {
+          setAdminEditMode(false);
+          setMessage({
+            type: 'success',
+            text: '✓ Laporan telah disubmit dan terkunci. Perubahan data hanya dapat dilakukan oleh Administrator HSE.',
           });
         }
       } else {
@@ -346,7 +335,7 @@ export function useInspectionForm({
     } catch (err) {
       console.error('Save error:', err);
       if (customStatus === 'submitted' || adminEditMode) {
-        setMessage({ type: 'error', text: 'Gagal menyimpan pembaruan: ' + err.message });
+        setMessage({ type: 'error', text: 'Gagal menyimpan: ' + err.message });
       } else {
         setSaveState('error');
       }
@@ -356,56 +345,45 @@ export function useInspectionForm({
     }
   }, [recordId, isLocked, isAdmin, adminEditMode, status, statusLaporan, formId, formType, formCode, effectiveRigNo, rigNo, effectivePeriod, effectiveMonth, effectiveYear, meta, items, extraPayload, user, authToken]);
 
-  // ─── 2.1. Review & Keputusan Persetujuan Administrator ───────────────────────
-  const handleReviewReport = useCallback(async (newStatus, note = '') => {
-    if (!recordId) {
-      setMessage({ type: 'error', text: 'Data laporan belum tersimpan di database untuk direview.' });
-      return false;
-    }
+  // ─── 2.1. Handler Edit Khusus Administrator ──────────────────────────────────
+  const handleAdminStartEdit = useCallback(() => {
+    if (!isAdmin) return;
+    setAdminEditMode(true);
+    setMessage({
+      type: 'info',
+      text: 'Mode Edit Admin Aktif: Anda dapat mengoreksi isian formulir ini.',
+    });
+  }, [isAdmin]);
 
-    try {
-      setSubmitting(true);
-      const res = await fetch(`${API_BASE_URL}/api/reports/${recordId}/review`, {
-        method: 'PUT',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(authToken ? { 'Authorization': `Bearer ${authToken}` } : {})
-        },
-        body: JSON.stringify({
-          status_laporan: newStatus,
-          catatan_admin: note
-        })
+  const handleAdminCancelEdit = useCallback(() => {
+    setAdminEditMode(false);
+    if (initialData) {
+      if (initialData.form_data?.meta) {
+        setMeta(prev => ({ ...prev, ...initialData.form_data.meta }));
+      }
+      const savedItems = initialData.form_data?.items || initialData.form_data?.rows;
+      if (Array.isArray(savedItems) && savedItems.length > 0) {
+        setItems(savedItems);
+      }
+    }
+    setMessage({
+      type: 'info',
+      text: 'Pengeditan dibatalkan. Formulir kembali ke mode Read-Only.',
+    });
+  }, [initialData, setMeta, setItems]);
+
+  const handleAdminSaveEdit = useCallback(async () => {
+    if (!isAdmin) return false;
+    const ok = await saveToBackend('submitted');
+    if (ok) {
+      setAdminEditMode(false);
+      setMessage({
+        type: 'success',
+        text: 'Perubahan laporan berhasil disimpan oleh Admin',
       });
-      const data = await res.json();
-      if (!res.ok || !data.success) {
-        throw new Error(data.message || 'Gagal memperbarui status review laporan');
-      }
-
-      setStatusLaporan(newStatus);
-      setCatatanAdmin(note);
-
-      if (newStatus === 'Approved') {
-        setStatus('submitted');
-        setMessage({
-          type: 'success',
-          text: '✓ Dokumen laporan resmi Disetujui (Approved) oleh Administrator!',
-        });
-      } else if (newStatus === 'Revision') {
-        setStatus('draft');
-        setMessage({
-          type: 'warning',
-          text: `⚠️ Laporan berhasil dikembalikan ke Rig untuk direvisi dengan catatan: "${note}"`,
-        });
-      }
-      return true;
-    } catch (err) {
-      console.error('Review error:', err);
-      setMessage({ type: 'error', text: err.message || 'Gagal memproses review laporan' });
-      return false;
-    } finally {
-      setSubmitting(false);
     }
-  }, [recordId, authToken]);
+    return ok;
+  }, [isAdmin, saveToBackend]);
 
   // ─── 3. Auto-Save Aman (Interval 1 Menit & Pembersihan Memori) ───────────────
   useEffect(() => {
@@ -441,6 +419,7 @@ export function useInspectionForm({
 
   // ─── 4. Pre-submit Validation Helper (Global) ───────────────────────────────
   const validateBeforeSubmit = useCallback(() => {
+    // 1. Validasi Ketat Data Utama & Tanda Tangan Canvas
     const strictCheck = validateInspectionFormStrict(meta);
     if (!strictCheck.isValid) {
       setMessage({
@@ -449,8 +428,19 @@ export function useInspectionForm({
       });
       return strictCheck;
     }
+
+    // 2. Validasi Wajib Isi Catatan Kerusakan Jika Ada Item Rusak / Cacat (X / Bad)
+    const remarksCheck = validateFormDamagedItemsRemarks(formType || formId, items, meta, extraPayload);
+    if (!remarksCheck.isValid) {
+      setMessage({
+        type: 'error',
+        text: remarksCheck.message
+      });
+      return remarksCheck;
+    }
+
     return { isValid: true };
-  }, [meta]);
+  }, [meta, items, formType, formId, extraPayload]);
 
   // ─── 5. Final Submit / Update Perubahan Admin ───────────────────────────────
   const handleFinalSubmit = useCallback(async () => {
@@ -507,9 +497,16 @@ export function useInspectionForm({
     setStatusLaporan,
     catatanAdmin,
     setCatatanAdmin,
+    isSubmitted,
+    isReadOnly,
     isLocked,
     isAdmin,
     adminEditMode,
+    setAdminEditMode,
+    isAdminEditing: adminEditMode,
+    handleAdminStartEdit,
+    handleAdminCancelEdit,
+    handleAdminSaveEdit,
     submitting,
     saveState,
     message,
@@ -517,7 +514,7 @@ export function useInspectionForm({
     effectiveRigNo,
     validateBeforeSubmit,
     handleFinalSubmit,
-    handleReviewReport,
+    handleReviewReport: async () => false,
     handleExportPdf,
     handleExportExcel,
     buildExportPayload,

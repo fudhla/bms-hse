@@ -198,6 +198,7 @@ export default function ManageRigPage() {
       showToast(data.message || `Akun Rig ${newRigName} berhasil ditambahkan!`);
       setIsAddModalOpen(false);
       fetchRigs();
+      window.dispatchEvent(new CustomEvent('bms_rigs_updated'));
     } catch (err) {
       setAddError(err.message || 'Terjadi kesalahan saat menambahkan akun Rig.');
     } finally {
@@ -307,6 +308,7 @@ export default function ManageRigPage() {
 
       showToast(data.message || `Akun ${archiveTarget.rig_name || archiveTarget.username} berhasil diarsipkan.`);
       setArchiveTarget(null);
+      window.dispatchEvent(new CustomEvent('bms_rigs_updated'));
     } catch (err) {
       showToast(err.message || 'Gagal mengarsipkan akun rig.', 'error');
     } finally {
@@ -328,6 +330,7 @@ export default function ManageRigPage() {
 
       setRigs(prev => prev.map(r => r.id === account.id ? { ...r, is_archived: 0, status: 'active' } : r));
       showToast(data.message || `Akun ${account.rig_name || account.username} berhasil dipulihkan dari arsip!`);
+      window.dispatchEvent(new CustomEvent('bms_rigs_updated'));
     } catch (err) {
       showToast(err.message || 'Gagal memulihkan rig dari arsip.', 'error');
     } finally {
@@ -370,6 +373,7 @@ export default function ManageRigPage() {
       setPermanentDeleteTarget(null);
       setAdminDeletePassword('');
       setShowAdminDeletePass(false);
+      window.dispatchEvent(new CustomEvent('bms_rigs_updated'));
     } catch (err) {
       console.error('Error permanently deleting rig:', err);
       setPermanentDeleteError(err.message || 'Gagal menghapus rig. Silakan periksa kembali kata sandi Administrator.');

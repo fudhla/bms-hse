@@ -1,5 +1,5 @@
 import React, { useState, useEffect } from 'react';
-import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { BrowserRouter, Routes, Route, Navigate, useLocation, useNavigate, useSearchParams, useParams } from 'react-router-dom';
 import { Menu } from 'lucide-react';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { ThemeProvider } from './context/ThemeContext';
@@ -7,6 +7,7 @@ import { PeriodProvider, usePeriod } from './context/PeriodContext';
 import Login from './components/Login';
 import Sidebar from './components/Sidebar';
 import DashboardOverview from './components/DashboardOverview';
+import { isLegacyForm, getLegacyFormKey } from './constants/legacyForms';
 
 // 9 Komponen Formulir Inspeksi HSE
 import AparForm from './components/forms/AparForm';
@@ -26,6 +27,8 @@ import AnalyticsPage from './pages/AnalyticsPage';
 import AdminRigAccountsPage from './pages/AdminRigAccountsPage';
 import ManageRigPage from './pages/ManageRigPage';
 import FormBuilderIndex from './pages/admin/FormBuilderIndex';
+import AIFormBuilder from './pages/admin/AIFormBuilder';
+import DynamicFormRenderer from './pages/DynamicFormRenderer';
 
 // Halaman Buku Panduan Pengguna (User Guide)
 import UserGuide from './pages/UserGuide';
@@ -34,10 +37,21 @@ import UserGuide from './pages/UserGuide';
 function pathToTabId(pathname) {
   const clean = pathname.replace(/^\//, '');
   if (!clean || clean === 'dashboard') return 'dashboard';
+  if (clean.startsWith('inspeksi/dynamic') || clean.startsWith('dynamic/')) return 'dashboard';
+  if (clean.startsWith('inspeksi/legacy/')) {
+    const rawCode = clean.replace('inspeksi/legacy/', '').split('?')[0];
+    const key = getLegacyFormKey(decodeURIComponent(rawCode));
+    return key || 'dashboard';
+  }
+  if (clean.startsWith('inspeksi/')) {
+    const rawCode = clean.replace('inspeksi/', '').split('?')[0];
+    const key = getLegacyFormKey(decodeURIComponent(rawCode));
+    return key || 'dashboard';
+  }
   if (clean === 'alert' || clean === 'alerts' || clean === 'admin/alerts' || clean === 'rig/alerts') return 'alert';
   if (clean === 'rekap' || clean === 'admin/reports') return 'rekap';
   if (clean === 'analitik' || clean === 'admin/analytics') return 'analitik';
-  if (clean === 'admin/form-builder' || clean === 'form-builder') return 'form-builder';
+  if (clean.startsWith('admin/form-builder') || clean.startsWith('form-builder')) return 'form-builder';
   if (clean === 'admin/rig-accounts' || clean === 'manage-rigs' || clean === 'admin/manage-rigs') return 'rig-accounts';
   if (clean.startsWith('admin/')) return clean.replace('admin/', '');
   // strip query string — split on '?'
@@ -81,6 +95,46 @@ function FormRoute({ FormComponent, onBack }) {
   );
 }
 
+/* ─── Dispatcher Rute Form Standar K3 (Legacy Form Dispatcher) ─── */
+function LegacyFormDispatcher({ onBack }) {
+  const { formCode } = useParams();
+  const legacyKey = getLegacyFormKey(formCode);
+
+  const componentMap = {
+    apar: AparForm,
+    apd: ApdForm,
+    eyewash: EyewashForm,
+    firstaid: FirstAidForm,
+    harness: HarnessForm,
+    oxigent: OxigentForm,
+    scba: ScbaForm,
+    spillkit: SpillKitForm,
+    stretcher: StretcherForm
+  };
+
+  const Component = legacyKey ? componentMap[legacyKey] : null;
+
+  if (!Component) {
+    // Jika tidak cocok dengan 9 form standar, alihkan ke dynamic renderer
+    return <DynamicFormRenderer onBack={onBack} />;
+  }
+
+  return <FormRoute FormComponent={Component} onBack={onBack} />;
+}
+
+/* ─── Route Guard: Batasi Penggunaan Dynamic Renderer ──────────── */
+function DynamicRouteGuard({ onBack }) {
+  const { formCode } = useParams();
+
+  // Jika formCode cocok dengan salah satu dari 9 form standar K3 (Legacy),
+  // JANGAN render tabel generik. Alihkan ke komponen React aslinya!
+  if (isLegacyForm(formCode)) {
+    return <LegacyFormDispatcher onBack={onBack} />;
+  }
+
+  return <DynamicFormRenderer onBack={onBack} />;
+}
+
 /* ─── ProtectedLayout ──────────────────────────────────────────── */
 function ProtectedLayout() {
   const { isAuthenticated, user } = useAuth();
@@ -100,22 +154,20 @@ function ProtectedLayout() {
   }
 
   /**
-   * handleSelectForm — dipanggil dari DashboardOverview.
-   * Menerima: formKey (string) ATAU objek { formKey, rigName, month, year }
+   * handleSelectForm — dipanggil dari DashboardOverview & Dashboard.
+   * Menerima: formKey (string) ATAU objek { formKey, rigName, month, year, formCode, isDynamic, linkUrl }
    */
   const handleSelectForm = (formKeyOrObj, rigName, month, year) => {
-    let key, rig, mon, yr;
+    let key, rig, mon, yr, formCode, isDynamic, linkUrl;
 
     if (typeof formKeyOrObj === 'object' && formKeyOrObj !== null) {
-      ({ formKey: key, rigName: rig, month: mon, year: yr } = formKeyOrObj);
+      ({ formKey: key, rigName: rig, month: mon, year: yr, formCode, isDynamic, linkUrl } = formKeyOrObj);
     } else {
       key = formKeyOrObj;
       rig = rigName;
       mon = month;
       yr  = year;
     }
-
-    setActiveTab(key);
 
     // Bangun URL dengan query params jika ada overrides
     const params = new URLSearchParams();
@@ -124,7 +176,33 @@ function ProtectedLayout() {
     if (yr)  params.set('year',  String(yr));
 
     const qs = params.toString() ? `?${params.toString()}` : '';
-    navigate(`/${key}${qs}`);
+
+    // Jika objek mengirim linkUrl eksplisit
+    if (linkUrl) {
+      const urlWithoutQs = linkUrl.split('?')[0];
+      const legacyKeyFromUrl = urlWithoutQs.startsWith('/inspeksi/legacy/')
+        ? getLegacyFormKey(decodeURIComponent(urlWithoutQs.replace('/inspeksi/legacy/', '')))
+        : null;
+      if (legacyKeyFromUrl) setActiveTab(legacyKeyFromUrl);
+      else setActiveTab('dashboard');
+      navigate(`${urlWithoutQs}${qs}`);
+      return;
+    }
+
+    // 1. Cek apakah ini salah satu dari 9 form standar bawaan PT Besmindo (Legacy Form)
+    const identifier = formCode || key;
+    const legacyKey = getLegacyFormKey(identifier) || getLegacyFormKey(key);
+
+    if (legacyKey) {
+      // KEMBALIKAN arahannya (render) ke komponen React aslinya yang sudah di-hardcode dengan cantik!
+      setActiveTab(legacyKey);
+      navigate(`/inspeksi/legacy/${encodeURIComponent(identifier)}${qs}`);
+      return;
+    }
+
+    // 2. Dynamic Form Renderer HANYA untuk form baru AI Form Builder (FRM-BMS-OPS-xxx)
+    setActiveTab('dashboard');
+    navigate(`/inspeksi/dynamic/${encodeURIComponent(identifier)}${qs}`);
   };
 
   const handleBackToDashboard = () => {
@@ -197,12 +275,19 @@ function ProtectedLayout() {
             <Route path="/admin/reports"      element={<ReportPage />} />
             <Route path="/admin/form-builder" element={<FormBuilderIndex />} />
             <Route path="/form-builder"       element={<FormBuilderIndex />} />
+            <Route path="/admin/form-builder/create" element={<AIFormBuilder />} />
+            <Route path="/form-builder/create"       element={<AIFormBuilder />} />
             <Route path="/admin/rig-accounts" element={<ManageRigPage />} />
             <Route path="/manage-rigs"       element={<ManageRigPage />} />
             <Route path="/admin/manage-rigs" element={<ManageRigPage />} />
 
             {/* ── Buku Panduan Pengguna (User Guide) ── */}
             <Route path="/guide"              element={<UserGuide />} />
+
+            {/* ── Hybrid Inspection Routes (Legacy vs Dynamic) ── */}
+            <Route path="/inspeksi/legacy/:formCode" element={<LegacyFormDispatcher onBack={handleBackToDashboard} />} />
+            <Route path="/inspeksi/dynamic/:formCode" element={<DynamicRouteGuard onBack={handleBackToDashboard} />} />
+            <Route path="/inspeksi/:formCode"        element={<LegacyFormDispatcher onBack={handleBackToDashboard} />} />
 
             {/* ── Form routes — semua lewat FormRoute wrapper ── */}
             <Route path="/apar"      element={<FormRoute FormComponent={AparForm}      onBack={handleBackToDashboard} />} />

@@ -1,4 +1,6 @@
 import { useState, useEffect } from 'react';
+import CustomMonthPicker from '../components/CustomMonthPicker';
+import useRigs from '../hooks/useRigs';
 import {
   BarChart3,
   PieChart as PieIcon,
@@ -10,7 +12,11 @@ import {
   Trophy,
   Sparkles,
   RefreshCw,
-  PackageX
+  PackageX,
+  Building2,
+  ChevronDown,
+  Layers,
+  Clock
 } from 'lucide-react';
 import {
   ResponsiveContainer,
@@ -39,6 +45,12 @@ const MONTH_NAMES = [
   'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
 ];
 
+const DEFAULT_RIGS = [
+  'BMS 01', 'BMS 02', 'BMS 03', 'BMS 03A', 'BMS 05', 'BMS 06', 'BMS 07', 'BMS 08',
+  'BMS 09', 'BMS 10', 'BMS 11', 'BMS 12', 'BMS 14', 'BMS 15', 'BMS 16', 'BMS 17',
+  'BMS 18', 'BMS 19', 'BMS 20', 'BMS 21'
+];
+
 function formatPeriodToLabel(periodStr) {
   if (!periodStr || !periodStr.includes('-')) return periodStr || '';
   const [y, m] = periodStr.split('-');
@@ -52,19 +64,43 @@ export default function AnalyticsPage() {
     const now = new Date();
     const year = now.getFullYear();
     const month = String(now.getMonth() + 1).padStart(2, '0');
-    return `${year}-${month}`; // Default "2026-10" sesuai bulan & tahun aktif
+    return `${year}-${month}`; // Default bulan & tahun aktif
   });
+
+  const { rigs: dynamicRigs } = useRigs();
+
+  // State untuk filter Rig dinamis ('ALL' atau nama Rig spesifik)
+  const [selectedRig, setSelectedRig] = useState('ALL');
+
+  // State untuk toggle filter grafik: Hanya Bermasalah vs Tampilkan Semua
+  const [showAllForms, setShowAllForms] = useState(false);
 
   const [analyticsData, setAnalyticsData] = useState(null);
   const [loading, setLoading] = useState(true);
 
-  // Fetch data analytics riil dari backend setiap kali selectedPeriod berubah
+  // State untuk form aktif pada widget Peringkat Kerusakan Peralatan K3 (Split View)
+  const [activeFormKey, setActiveFormKey] = useState(null);
+
+  // Auto-Reset saat Filter Berubah: pilih item urutan pertama ([0]) dari daftar hasil filter terbaru
+  useEffect(() => {
+    const list = showAllForms
+      ? (analyticsData?.defectsByForm || [])
+      : (analyticsData?.defectsByForm || []).filter(f => (f.total_cases || f.totalDefects || 0) > 0);
+    if (list.length > 0) {
+      setActiveFormKey(list[0].formKey);
+    } else {
+      setActiveFormKey(null);
+    }
+  }, [selectedPeriod, selectedRig, showAllForms, analyticsData]);
+
+  // Fetch data analytics riil dari backend setiap kali selectedPeriod atau selectedRig berubah
   useEffect(() => {
     let isMounted = true;
     const fetchAnalytics = async (silent = false) => {
       if (!silent) setLoading(true);
       try {
-        const res = await fetch(`/api/analytics?period=${selectedPeriod}`);
+        const rigParam = selectedRig && selectedRig !== 'ALL' ? `&rig=${encodeURIComponent(selectedRig)}` : '';
+        const res = await fetch(`/api/analytics?period=${selectedPeriod}${rigParam}`);
         const json = await res.json();
         if (isMounted && json.success && json.data) {
           setAnalyticsData(json.data);
@@ -76,7 +112,7 @@ export default function AnalyticsPage() {
       }
     };
 
-    // Panggilan API pertama kali saat halaman dibuka
+    // Panggilan API pertama kali saat filter berubah
     fetchAnalytics();
 
     // Polling data baru setiap 1 menit (60000 ms) agar tidak membebani database
@@ -84,12 +120,12 @@ export default function AnalyticsPage() {
       fetchAnalytics(true);
     }, 60000);
 
-    // Cleanup wajib agar tidak dobel request saat pindah halaman
+    // Cleanup wajib
     return () => {
       isMounted = false;
       clearInterval(pollingInterval);
     };
-  }, [selectedPeriod]);
+  }, [selectedPeriod, selectedRig]);
 
   // Ekstraksi nilai metrik dari analyticsData dengan nilai default yang aman
   const periodLabel = analyticsData?.periodLabel || formatPeriodToLabel(selectedPeriod);
@@ -100,6 +136,10 @@ export default function AnalyticsPage() {
   const temuanRusak = analyticsData?.temuanRusakCount ?? 0;
   const disciplinedRig = analyticsData?.disciplinedRig ?? { rig: 'BMS 01', description: 'Memuat data...' };
 
+  const availableRigs = analyticsData?.availableRigs && analyticsData.availableRigs.length > 0
+    ? analyticsData.availableRigs
+    : (dynamicRigs.length > 0 ? dynamicRigs : DEFAULT_RIGS);
+
   const completionData = analyticsData?.completionData || [
     { name: 'Selesai (Submitted)', value: selesaiCount, color: '#10B981' },
     { name: 'Belum Selesai (Pending/Draft)', value: sisaFormulir, color: '#94A3B8' }
@@ -108,11 +148,12 @@ export default function AnalyticsPage() {
   const topPerformers = analyticsData?.topPerformers || [];
   const topDefectRigs = analyticsData?.topDefectRigs || [];
   const topDefectiveItems = analyticsData?.topDefectiveItems || [];
+  const defectsByForm = analyticsData?.defectsByForm || [];
   const weeklyTrends = analyticsData?.weeklyTrends || [];
 
   return (
     <div className="space-y-6 max-w-7xl mx-auto">
-      {/* ── HEADER HALAMAN & FILTER BULAN (MONTH PICKER) ── */}
+      {/* ── HEADER HALAMAN & FILTER BULAN + FILTER RIG ── */}
       <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-6 shadow-sm">
         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
           <div className="space-y-1">
@@ -124,29 +165,40 @@ export default function AnalyticsPage() {
               Analitik &amp; Grafik HSE
             </h1>
             <p className="text-xs sm:text-sm text-slate-500 dark:text-slate-400 max-w-2xl">
-              Visualisasi metrik kepatuhan inspeksi keselamatan, rasio penyelesaian dokumen per Rig, dan tren temuan defek peralatan kerja untuk <strong className="text-slate-800 dark:text-slate-200 font-bold">{periodLabel}</strong>.
+              Visualisasi metrik kepatuhan inspeksi keselamatan, rasio penyelesaian dokumen per Rig, dan tren temuan defek peralatan kerja untuk <strong className="text-slate-800 dark:text-slate-200 font-bold">{periodLabel}</strong> {selectedRig !== 'ALL' && <span className="text-blue-600 dark:text-blue-400 font-bold">• Rig {selectedRig}</span>}.
             </p>
           </div>
 
-          {/* ── INTERACTIVE MONTH PICKER INPUT ── */}
-          <div className="flex items-center gap-2.5 self-start sm:self-auto">
-            <div className="flex items-center gap-2">
-              <input
-                id="period-month-picker"
-                type="month"
-                value={selectedPeriod}
-                onChange={(e) => {
-                  if (e.target.value) {
-                    setSelectedPeriod(e.target.value);
-                  }
-                }}
-                className="bg-slate-50 border border-slate-200 text-slate-700 text-sm font-semibold rounded-lg px-4 py-2 cursor-pointer hover:bg-blue-50 hover:text-blue-600 hover:border-blue-200 transition-all focus:outline-none focus:ring-2 focus:ring-blue-500/20 dark:bg-slate-800 dark:border-slate-700 dark:text-slate-200 dark:hover:bg-slate-700 dark:hover:text-blue-400 shadow-xs"
-                title="Pilih Bulan & Tahun Periode Analitik"
-              />
+          {/* ── INTERACTIVE FILTERS (RIG DROPDOWN + CUSTOM MONTH PICKER) ── */}
+          <div className="flex items-center gap-2.5 flex-wrap self-start sm:self-auto">
+            {/* Rig Selector */}
+            <div className="relative inline-flex items-center">
+              <div className="flex items-center gap-2 bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl px-3 py-2 text-xs font-semibold text-slate-700 dark:text-slate-200 shadow-2xs hover:border-slate-300 dark:hover:border-slate-600 transition-colors">
+                <Building2 className="w-3.5 h-3.5 text-blue-500 shrink-0" />
+                <select
+                  value={selectedRig}
+                  onChange={(e) => setSelectedRig(e.target.value)}
+                  className="bg-transparent text-xs font-bold text-slate-800 dark:text-slate-100 focus:outline-none cursor-pointer appearance-none pr-5"
+                >
+                  <option value="ALL" className="bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200">
+                    Semua Rig ({availableRigs.length} Rig)
+                  </option>
+                  {availableRigs.map((rig) => (
+                    <option key={rig} value={rig} className="bg-white dark:bg-slate-900 text-slate-800 dark:text-slate-200">
+                      Rig {rig}
+                    </option>
+                  ))}
+                </select>
+                <ChevronDown className="w-3 h-3 text-slate-400 absolute right-2.5 pointer-events-none" />
+              </div>
             </div>
-            {loading && (
-              <RefreshCw className="w-4 h-4 text-blue-600 animate-spin flex-shrink-0" title="Memuat data periode..." />
-            )}
+
+            {/* Custom Month Picker */}
+            <CustomMonthPicker
+              selectedPeriod={selectedPeriod}
+              onPeriodChange={(newP) => setSelectedPeriod(newP)}
+              loading={loading}
+            />
           </div>
         </div>
 
@@ -206,8 +258,8 @@ export default function AnalyticsPage() {
         </div>
       </div>
 
-      {/* ── BARIS ATAS: GRID 3 KOLOM (METRIK DEFEK & INTELIJEN K3) ── */}
-      <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
+      {/* ── BARIS ATAS: GRID 2 KOLOM (TOP HFO & TOP RIG TEMUAN RUSAK) ── */}
+      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
         {/* ── 1. KOLOM KIRI: TOP 3 HFO TERAKTIF ── */}
         <div className="bg-white dark:bg-slate-900 rounded-xl sm:rounded-2xl border border-slate-100 dark:border-slate-800 p-6 shadow-sm flex flex-col justify-between">
           <div>
@@ -311,7 +363,6 @@ export default function AnalyticsPage() {
             </div>
             <div className="flex items-center gap-1 text-[11px] text-blue-600 dark:text-cyan-400 font-bold flex-shrink-0 ml-2">
               <span>Apresiasi K3</span>
-              <span className="text-xs">✨</span>
             </div>
           </div>
         </div>
@@ -404,137 +455,275 @@ export default function AnalyticsPage() {
             </span>
           </div>
         </div>
+      </div>
 
-        {/* ── 3. KOLOM KANAN: TOP 3 BARANG SERING RUSAK ── */}
-        <div className="bg-white dark:bg-slate-900 rounded-xl sm:rounded-2xl border border-slate-100 dark:border-slate-800 p-6 shadow-sm flex flex-col justify-between">
+      {/* ── SECTION PENUH (LEBAR 100%): WIDGET GRAFIK BATANG HORIZONTAL TEMUAN RUSAK PER FORMULIR ── */}
+      <div className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200 dark:border-slate-800 p-5 sm:p-6 shadow-sm space-y-4">
+        {/* Header Widget */}
+        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 border-b border-slate-100 dark:border-slate-800 pb-3.5">
           <div>
-            <div className="flex items-center justify-between border-b border-slate-100 dark:border-slate-800 pb-3">
-              <div className="flex items-center gap-2">
-                <div className="p-2 rounded-lg bg-rose-50 dark:bg-rose-950/60 text-rose-600 dark:text-rose-400">
-                  <PackageX className="w-4 h-4" />
-                </div>
-                <div>
-                  <h2 className="text-sm sm:text-base font-semibold text-slate-800 dark:text-white">
-                    Top 3 Barang Sering Rusak
-                  </h2>
-                  <p className="text-[11px] text-slate-400">
-                    Evaluasi kualitas &amp; temuan cacat ({periodLabel})
-                  </p>
-                </div>
-              </div>
-              <span className="text-[11px] font-bold text-rose-600 dark:text-rose-400 bg-rose-50 dark:bg-rose-950 px-2 py-1 rounded-md border border-rose-200/60 dark:border-rose-900/60">
-                Purchasing
-              </span>
-            </div>
-
-            {/* List 3 Baris Rapi & Klasemen Ranking */}
-            {topDefectiveItems.length > 0 ? (
-              <div className="divide-y divide-slate-100 dark:divide-slate-800/60 mt-2">
-                {topDefectiveItems.map((item, index) => {
-                  const rankStyles = [
-                    {
-                      badge: 'bg-rose-100 text-rose-700 ring-2 ring-rose-500 ring-offset-2 dark:bg-rose-950 dark:text-rose-300 dark:ring-rose-500 dark:ring-offset-slate-900',
-                      pill: 'bg-rose-50 dark:bg-rose-950/70 text-rose-700 dark:text-rose-300 border-rose-200 dark:border-rose-900/50',
-                      bar: 'bg-rose-500',
-                      isFirst: true
-                    },
-                    {
-                      badge: 'bg-orange-100 text-orange-700 ring-2 ring-orange-400 ring-offset-2 dark:bg-orange-950/60 dark:text-orange-300 dark:ring-orange-500 dark:ring-offset-slate-900',
-                      pill: 'bg-orange-50 dark:bg-orange-950/70 text-orange-700 dark:text-orange-300 border-orange-200 dark:border-orange-900/50',
-                      bar: 'bg-orange-500',
-                      isFirst: false
-                    },
-                    {
-                      badge: 'bg-amber-100 text-amber-700 ring-2 ring-amber-400 ring-offset-2 dark:bg-amber-950/60 dark:text-amber-300 dark:ring-amber-500 dark:ring-offset-slate-900',
-                      pill: 'bg-amber-50 dark:bg-amber-950/70 text-amber-700 dark:text-amber-300 border-amber-200 dark:border-amber-900/50',
-                      bar: 'bg-amber-500',
-                      isFirst: false
-                    }
-                  ][index] || {
-                    badge: 'bg-slate-100 text-slate-700 ring-2 ring-slate-300 ring-offset-2 dark:bg-slate-800 dark:text-slate-300',
-                    pill: 'bg-slate-50 text-slate-700 border-slate-200',
-                    bar: 'bg-slate-500',
-                    isFirst: false
-                  };
-
-                  return (
-                    <div
-                      key={`${item.itemName}-${index}`}
-                      className="py-2 px-2 -mx-2 hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-all duration-200 rounded-xl space-y-1"
-                    >
-                      <div className="flex items-center justify-between">
-                        {/* Sisi Kiri: Badge Rank & Nama Barang */}
-                        <div className="flex items-center gap-2.5 min-w-0 pr-2">
-                          <div className={`w-7 h-7 rounded-full ${rankStyles.badge} font-black text-xs flex items-center justify-center flex-shrink-0 transition-transform duration-200`}>
-                            {rankStyles.isFirst ? (
-                              <AlertTriangle className="w-3.5 h-3.5 text-rose-600 dark:text-rose-400 animate-pulse" />
-                            ) : (
-                              `#${index + 1}`
-                            )}
-                          </div>
-                          <div className="min-w-0">
-                            <div className="flex items-center gap-1.5">
-                              <p className={`text-xs sm:text-sm truncate ${rankStyles.isFirst ? 'font-extrabold text-slate-900 dark:text-white' : 'font-bold text-slate-800 dark:text-slate-200'}`}>
-                                {item.itemName}
-                              </p>
-                              {rankStyles.isFirst && (
-                                <span title="Paling Sering Rusak" className="inline-flex items-center text-rose-500">
-                                  <AlertTriangle className="w-3 h-3 fill-rose-500 text-rose-500 flex-shrink-0" />
-                                </span>
-                              )}
-                            </div>
-                            <p className="text-[10px] text-slate-400 truncate">
-                              {item.category || 'Peralatan Keselamatan'}
-                            </p>
-                          </div>
-                        </div>
-
-                        {/* Sisi Kanan: Penonjolan Angka Metrik (Pill Badge) */}
-                        <div className="flex flex-col items-end flex-shrink-0 pl-1">
-                          <div className={`${rankStyles.pill} font-extrabold text-xs sm:text-sm px-2 py-0.5 rounded-lg border shadow-xs`}>
-                            {item.totalDefects}
-                          </div>
-                          <span className="text-[9px] text-slate-400 dark:text-slate-400 font-medium mt-0.5">
-                            Temuan
-                          </span>
-                        </div>
-                      </div>
-
-                      {/* Mini Bar Persentase */}
-                      <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1 overflow-hidden">
-                        <div
-                          className={`h-full rounded-full transition-all duration-500 ${rankStyles.bar}`}
-                          style={{ width: `${Math.max(5, item.percentage || 0)}%` }}
-                          title={`${item.percentage}% dari total temuan kerusakan`}
-                        />
-                      </div>
-                    </div>
-                  );
-                })}
-              </div>
-            ) : (
-              <div className="h-44 flex flex-col items-center justify-center text-center text-slate-400 p-4">
-                <ShieldCheck className="w-8 h-8 text-emerald-500 mb-1" />
-                <p className="text-xs font-bold text-slate-700 dark:text-slate-200">Nihil Temuan Barang Rusak</p>
-                <p className="text-[11px] text-slate-400 mt-0.5">Semua perlengkapan K3 dalam kondisi prima pada periode ini.</p>
-              </div>
-            )}
+            <h2 className="text-base sm:text-lg font-bold text-slate-900 dark:text-white">
+              Peringkat Kerusakan Peralatan K3
+            </h2>
+            <p className="text-xs text-slate-500 dark:text-slate-400 mt-0.5">
+              Diurutkan dari kasus terbanyak • {selectedRig === 'ALL' ? 'Semua Rig' : (selectedRig.startsWith('Rig') ? selectedRig : `Rig ${selectedRig}`)} • {periodLabel}
+            </p>
           </div>
 
-          {/* Area Footer Highlight Evaluasi Purchasing */}
-          <div className="p-3 rounded-xl bg-gradient-to-r from-rose-50/60 via-orange-50/20 to-transparent dark:from-rose-950/40 dark:via-orange-950/10 dark:to-transparent border border-rose-100/70 dark:border-rose-900/40 mt-3 flex items-center justify-between text-xs">
-            <div className="flex items-center gap-1.5 min-w-0">
-              <AlertTriangle className="w-3.5 h-3.5 text-rose-500 flex-shrink-0" />
-              <span className="text-slate-600 dark:text-slate-300 font-medium truncate">
-                Prioritas: <strong className="text-slate-900 dark:text-white font-bold">{topDefectiveItems[0]?.itemName || 'Nihil'}</strong>
-              </span>
+          <div className="flex items-center gap-3 flex-wrap">
+            {/* Mini Legenda Warna */}
+            <div className="flex items-center gap-2.5 text-xs text-slate-600 dark:text-slate-300">
+              <div className="flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-rose-500"></span>
+                <span className="font-medium text-[11px]">Open</span>
+              </div>
+              <div className="flex items-center gap-1.5">
+                <span className="w-2.5 h-2.5 rounded-full bg-emerald-500"></span>
+                <span className="font-medium text-[11px]">Selesai</span>
+              </div>
             </div>
-            <div className="flex items-center gap-1 text-[11px] text-rose-600 dark:text-rose-400 font-bold flex-shrink-0 ml-2">
-              <span>Evaluasi Vendor</span>
-              <span className="text-xs">⚠️</span>
+
+            {/* Toggle Button Pill: Hanya Bermasalah vs Tampilkan Semua */}
+            <div className="inline-flex items-center p-0.5 rounded-xl bg-slate-100 dark:bg-slate-800 border border-slate-200/60 dark:border-slate-700/60 text-xs">
+              <button
+                type="button"
+                onClick={() => setShowAllForms(false)}
+                className={`px-2.5 py-1 rounded-lg font-bold transition-all ${
+                  !showAllForms
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
+                }`}
+              >
+                Hanya Bermasalah
+              </button>
+              <button
+                type="button"
+                onClick={() => setShowAllForms(true)}
+                className={`px-2.5 py-1 rounded-lg font-bold transition-all ${
+                  showAllForms
+                    ? 'bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-2xs'
+                    : 'text-slate-500 dark:text-slate-400 hover:text-slate-700 dark:hover:text-slate-200'
+                }`}
+              >
+                Tampilkan Semua
+              </button>
             </div>
           </div>
         </div>
+
+        {/* Split View 2 Kolom (Kiri: Grafik Diperkecil, Kanan: Panel Detail Permanen) */}
+        {(() => {
+          const displayedForms = showAllForms
+            ? defectsByForm
+            : defectsByForm.filter(f => (f.total_cases || f.totalDefects || 0) > 0);
+
+          if (displayedForms.length === 0) {
+            return (
+              <div className="py-8 flex flex-col items-center justify-center text-center text-slate-400 bg-slate-50/50 dark:bg-slate-800/20 rounded-xl border border-dashed border-slate-200 dark:border-slate-800">
+                <ShieldCheck className="w-7 h-7 text-emerald-500 mb-1" />
+                <p className="text-xs font-bold text-slate-700 dark:text-slate-200">
+                  {showAllForms ? 'Belum Ada Formulir Terdaftar' : 'Nihil Temuan Kerusakan'}
+                </p>
+                <p className="text-[11px] text-slate-400 mt-0.5">
+                  {showAllForms
+                    ? 'Belum ada formulir aktif pada sistem.'
+                    : `Semua perlengkapan K3 ${selectedRig === 'ALL' ? 'di semua Rig' : `pada Rig ${selectedRig}`} dalam kondisi prima.`}
+                </p>
+              </div>
+            );
+          }
+
+          const maxDefects = Math.max(...defectsByForm.map(f => f.total_cases || f.totalDefects || 0), 1);
+          const activeForm = displayedForms.find(f => f.formKey === activeFormKey) || displayedForms[0];
+
+          // Data untuk Panel Kanan (Active Form)
+          const activeTotalCases = activeForm?.total_cases ?? activeForm?.totalDefects ?? 0;
+          const activeOpenCases = activeForm?.open_cases ?? activeForm?.openCount ?? 0;
+          const activeClosedCases = activeForm?.closed_cases ?? activeForm?.closedCount ?? 0;
+
+          const activeAllComponents = (activeForm?.components && activeForm.components.length > 0)
+            ? activeForm.components.map(c => ({ name: c.componentName || c.name, count: c.count }))
+            : (activeForm?.top_components && activeForm.top_components.length > 0)
+              ? activeForm.top_components.map(c => ({ name: c.name, count: c.count }))
+              : activeForm?.topComponent && activeForm.topComponent !== 'Nihil'
+                ? [{ name: activeForm.topComponent, count: activeTotalCases }]
+                : [];
+
+          const activeRigBadges = (activeForm?.affected_rigs && activeForm.affected_rigs.length > 0)
+            ? activeForm.affected_rigs
+            : (activeForm?.affected_rigs_detail && activeForm.affected_rigs_detail.length > 0)
+              ? activeForm.affected_rigs_detail.map(r => r.label || r.rig_name)
+              : selectedRig !== 'ALL'
+                ? [selectedRig.startsWith('Rig') ? selectedRig : `Rig ${selectedRig}`]
+                : ['-'];
+
+          return (
+            <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
+              {/* SISI KIRI (lg:col-span-7, ~58% lebar): Grafik Batang Horizontal Ringkas */}
+              <div className="lg:col-span-7 flex flex-col justify-between">
+                <div className="max-h-[300px] overflow-y-auto pr-1.5 space-y-1.5 custom-scrollbar">
+                  {displayedForms.map((form) => {
+                    const totalCases = form.total_cases ?? form.totalDefects ?? 0;
+                    const openCases = form.open_cases ?? form.openCount ?? 0;
+                    const closedCases = form.closed_cases ?? form.closedCount ?? 0;
+                    const openPct = totalCases > 0 ? (openCases / totalCases) * 100 : 0;
+                    const closedPct = totalCases > 0 ? (closedCases / totalCases) * 100 : 0;
+                    const containerWidthPct = totalCases > 0
+                      ? Math.max(12, Math.round((totalCases / maxDefects) * 100))
+                      : 100;
+                    const isSelected = activeForm?.formKey === form.formKey;
+
+                    return (
+                      <div
+                        key={form.formKey}
+                        onMouseEnter={() => setActiveFormKey(form.formKey)}
+                        onClick={() => setActiveFormKey(form.formKey)}
+                        className={`flex items-center gap-2.5 py-1.5 px-3 rounded-lg transition-all select-none cursor-pointer border ${
+                          isSelected
+                            ? 'bg-slate-100 dark:bg-slate-800 ring-1 ring-slate-300 dark:ring-slate-700 border-slate-300/80 dark:border-slate-600 font-semibold shadow-2xs'
+                            : 'bg-slate-50/60 dark:bg-slate-800/40 hover:bg-slate-100/90 dark:hover:bg-slate-800/90 border-transparent hover:border-slate-200 dark:hover:border-slate-700/60 text-slate-700 dark:text-slate-300'
+                        }`}
+                      >
+                        {/* Kiri: Nama Formulir */}
+                        <div className="w-36 sm:w-44 shrink-0 truncate text-xs font-semibold text-slate-800 dark:text-slate-200">
+                          {form.formName}
+                        </div>
+
+                        {/* Tengah: Batang Grafik Horizontal Stacked Bar */}
+                        <div className="flex-1 flex items-center min-w-0">
+                          <div
+                            className="h-3 rounded-full overflow-hidden flex bg-slate-200/60 dark:bg-slate-700/60 transition-all duration-300 w-full"
+                            style={{ maxWidth: `${containerWidthPct}%` }}
+                          >
+                            {totalCases > 0 ? (
+                              <>
+                                {openCases > 0 && (
+                                  <div
+                                    className="h-full bg-rose-500 transition-all duration-500"
+                                    style={{ width: `${openPct}%` }}
+                                  />
+                                )}
+                                {closedCases > 0 && (
+                                  <div
+                                    className="h-full bg-emerald-500 transition-all duration-500"
+                                    style={{ width: `${closedPct}%` }}
+                                  />
+                                )}
+                              </>
+                            ) : (
+                              <div className="w-full h-full bg-slate-100 dark:bg-slate-800/90" />
+                            )}
+                          </div>
+                        </div>
+
+                        {/* Kanan: Angka Kasus Ringkas */}
+                        <div className="w-16 shrink-0 text-right text-xs font-bold text-slate-600 dark:text-slate-300">
+                          {totalCases > 0 ? `${totalCases} Kasus` : '0'}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
+
+              {/* SISI KANAN (lg:col-span-5, ~42% lebar): Panel Detail Permanen (Docked) */}
+              <div className="lg:col-span-5 flex flex-col">
+                <div className="bg-slate-900 text-white rounded-xl p-4 border border-slate-800 flex flex-col justify-between h-full min-h-[260px] shadow-sm">
+                  {activeForm ? (
+                    <div className="flex flex-col h-full justify-between space-y-3">
+                      {/* Atas: Header, Divider, Status & Rig */}
+                      <div className="space-y-2.5">
+                        {/* Header Panel Kanan: Nama Formulir & Total Kasus */}
+                        <div className="flex items-start justify-between gap-2.5">
+                          <span className="font-bold text-white text-sm sm:text-base leading-snug">
+                            {activeForm.formName}
+                          </span>
+                          <span className="shrink-0 text-xs font-bold px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-200 border border-slate-700 whitespace-nowrap">
+                            {activeTotalCases} Kasus
+                          </span>
+                        </div>
+
+                        {/* Garis Pembatas Tipis */}
+                        <div className="h-px bg-slate-800" />
+
+                        {activeTotalCases === 0 ? (
+                          <div className="flex items-center gap-2 py-3 text-emerald-400 text-xs font-medium">
+                            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
+                            <span>Tidak ada temuan kerusakan pada periode ini.</span>
+                          </div>
+                        ) : (
+                          <div className="space-y-2">
+                            {/* Baris Status */}
+                            <div className="flex items-center justify-between text-xs py-0.5">
+                              <span className="text-slate-400 font-medium">Status:</span>
+                              <div className="flex items-center gap-3 font-semibold text-xs">
+                                <span className="inline-flex items-center gap-1.5 text-rose-400">
+                                  <span className="text-[10px]">●</span> Open: {activeOpenCases}
+                                </span>
+                                <span className="inline-flex items-center gap-1.5 text-emerald-400">
+                                  <span className="text-[10px]">●</span> Selesai: {activeClosedCases}
+                                </span>
+                              </div>
+                            </div>
+
+                            {/* Baris Rig Terdampak */}
+                            <div className="flex items-start justify-between gap-2 text-xs py-0.5">
+                              <span className="text-slate-400 font-medium shrink-0 mt-0.5">Rig Terdampak:</span>
+                              <div className="flex flex-wrap items-center justify-end gap-1">
+                                {activeRigBadges.map((rigStr, idx) => (
+                                  <span
+                                    key={idx}
+                                    className="px-2 py-0.5 rounded bg-blue-950/70 border border-blue-800/60 text-blue-300 text-[11px] font-semibold"
+                                  >
+                                    {rigStr}
+                                  </span>
+                                ))}
+                              </div>
+                            </div>
+                          </div>
+                        )}
+                      </div>
+
+                      {/* Bawah: Daftar Komponen Rusak (Scrollable tanpa truncate) */}
+                      {activeTotalCases > 0 && (
+                        <div className="pt-2 border-t border-slate-800">
+                          <div className="text-[11px] uppercase font-bold tracking-wider text-slate-400 mb-2">
+                            KOMPONEN RUSAK:
+                          </div>
+                          {activeAllComponents.length > 0 ? (
+                            <div className="max-h-[155px] overflow-y-auto pr-1 space-y-1.5 custom-scrollbar">
+                              {activeAllComponents.map((comp, idx) => (
+                                <div key={idx} className="flex items-start justify-between gap-2 text-xs py-0.5">
+                                  <div className="flex items-start gap-1.5 min-w-0 flex-1">
+                                    <span className="text-amber-400 font-bold shrink-0 mt-0.5">•</span>
+                                    <span className="text-slate-200 leading-snug break-words">
+                                      {comp.name}
+                                    </span>
+                                  </div>
+                                  <span className="shrink-0 font-bold text-amber-400 text-xs tabular-nums whitespace-nowrap ml-2">
+                                    {comp.count} kasus
+                                  </span>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <div className="text-xs text-slate-400 italic">
+                              Tidak ada rincian komponen rusak
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="flex items-center justify-center h-full text-center text-slate-500 text-xs">
+                      Pilih formulir untuk melihat detail kerusakan
+                    </div>
+                  )}
+                </div>
+              </div>
+            </div>
+          );
+        })()}
       </div>
 
       {/* ── BARIS BAWAH: GRID PROPORSIONAL (METRIK PROGRES & TREN PENYELESAIAN) ── */}

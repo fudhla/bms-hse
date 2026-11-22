@@ -6,15 +6,15 @@ import { generateStretcherPDF, generateStretcherExcel } from '../../utils/export
 import FormActionHeader from './FormActionHeader';
 import FormSubmitFooter from './FormSubmitFooter';
 import DigitalSignatureSection from './DigitalSignatureSection';
-import AdminApprovalPanel from './AdminApprovalPanel';
+import { isStatusDamaged } from '../../utils/formValidationUtils';
 
 const INITIAL_CHECKLIST = [
   { id: 1, text: 'Apakah access penempatan stretcher bebas dari penghalang ?', condition: '', remarks: '' },
   { id: 2, text: 'Apakah lokasi penyimpanan stretcher terhindar dari sinar matahari / hujan ?', condition: '', remarks: '' },
-  { id: 3, text: 'Apakah kebersihan strecther selalu terjaga dengan baik ?', condition: '', remarks: '' },
+  { id: 3, text: 'Apakah kebersihan stretcher selalu terjaga dengan baik ?', condition: '', remarks: '' },
   { id: 4, text: 'Apakah Buckle strap tersedia dan dalam kondisi baik ?', condition: '', remarks: '' },
   { id: 5, text: 'Apakah Straps Buckle tersedia dan dalam kondisi baik', condition: '', remarks: '' },
-  { id: 6, text: 'Apakah pole / frame strechter dalam kondisi baik dan tidak ada mengalami kerusakan / berkarat ?', condition: '', remarks: '' },
+  { id: 6, text: 'Apakah pole / frame stretcher dalam kondisi baik dan tidak ada mengalami kerusakan / berkarat ?', condition: '', remarks: '' },
   { id: 7, text: 'Apakah kondisi canvas / scope dalam baik ?', condition: '', remarks: '' },
   { id: 8, text: 'Apakah plungers pada sisi kepala dan kaki terpasang dan bisa terkunci dengan baik ?', condition: '', remarks: '' },
   { id: 9, text: 'Apakah carrying handle / pegangan baik pada posisi kaki / kepala dalam kondisi baik ?', condition: '', remarks: '' }
@@ -31,6 +31,7 @@ export default function StretcherForm({ onBack, currentUser, overrideRigNo = nul
     rigNo: overrideRigNo || (isKaryawan && assignedRig ? assignedRig : ''),
     rigLocation: '',
     inspectionDate: new Date().toISOString().split('T')[0],
+    lastInspectionDate: '',
     hesOfficerName: '',
     hesCoordinatorName: '',
     toolPusherName: '',
@@ -62,7 +63,9 @@ export default function StretcherForm({ onBack, currentUser, overrideRigNo = nul
     message,
     validateBeforeSubmit,
     handleFinalSubmit,
-    handleReviewReport,
+    handleAdminStartEdit,
+    handleAdminCancelEdit,
+    handleAdminSaveEdit,
     buildExportPayload
   } = useInspectionForm({
     formId: 'stretcher',
@@ -122,7 +125,7 @@ export default function StretcherForm({ onBack, currentUser, overrideRigNo = nul
   };
 
   const handleSignatureChange = (roleKey, sigData) => {
-    if (isLocked && !isAdmin) return;
+    if (isLocked) return;
     setMeta(prev => {
       const newSignatures = { ...(prev.signatures || {}) };
       if (sigData) {
@@ -155,6 +158,7 @@ export default function StretcherForm({ onBack, currentUser, overrideRigNo = nul
     <div className="form-sheet rounded-xl border border-slate-300 shadow-md p-4 sm:p-6 max-w-[1200px] mx-auto text-xs font-sans">
       {/* Header Bar Kontrol & Auto-Save / Export */}
       <FormActionHeader
+        title="Stretcher Inspection"
         onBack={onBack}
         docNo="BMSD/45/FO/HSE/06/20"
         status={status}
@@ -166,7 +170,9 @@ export default function StretcherForm({ onBack, currentUser, overrideRigNo = nul
         onExportExcel={handleExportStretcherExcel}
         statusLaporan={statusLaporan}
         catatanAdmin={catatanAdmin}
-        onReviewReport={handleReviewReport}
+        onStartAdminEdit={handleAdminStartEdit}
+        onCancelAdminEdit={handleAdminCancelEdit}
+        onSaveAdminEdit={handleAdminSaveEdit}
         submitting={submitting}
       />
 
@@ -179,6 +185,7 @@ export default function StretcherForm({ onBack, currentUser, overrideRigNo = nul
       )}
 
       <form onSubmit={handleSubmit} className="space-y-6">
+        <div className={`space-y-6 ${isLocked ? 'pointer-events-none select-text' : ''}`}>
         {/* KOP FORMULIR FISIK */}
         <div className="border-2 border-slate-800 text-slate-900">
           <div className="grid grid-cols-12 divide-x-2 divide-y-2 sm:divide-y-0 divide-slate-800 items-center">
@@ -191,15 +198,12 @@ export default function StretcherForm({ onBack, currentUser, overrideRigNo = nul
               />
             </div>
 
-            {/* Title Section */}
-            <div className="col-span-12 sm:col-span-6 p-2 text-center flex flex-col justify-center bg-slate-50">
-              <h1 className="font-extrabold text-sm sm:text-base text-slate-900 uppercase">
-                PT. Besmindo Materi Sewatama
+            {/* Title Section (2 Baris: Judul Resmi Huruf Kapital & Subjudul Bahasa Indonesia) */}
+            <div className="col-span-12 sm:col-span-6 p-2 text-center flex flex-col items-center justify-center bg-slate-50">
+              <h1 className="font-black text-sm sm:text-base text-slate-900 uppercase tracking-wide">
+                STRETCHER INSPECTION
               </h1>
-              <p className="font-bold text-xs text-slate-800">
-                Monthly Stretcher Inspection form
-              </p>
-              <p className="font-semibold text-[11px] text-slate-600 italic">
+              <p className="font-semibold text-xs text-slate-600 italic mt-0.5">
                 Lembar Pemeriksaan Bulanan Tandu
               </p>
             </div>
@@ -221,46 +225,77 @@ export default function StretcherForm({ onBack, currentUser, overrideRigNo = nul
             </div>
           </div>
 
-          {/* Sub Header (Rig No, Location, Inspection Date) */}
-          <div className="border-t-2 border-slate-800 p-3 bg-slate-50 space-y-2 text-xs font-bold">
-            <div className="flex items-center space-x-2 max-w-md">
-              <label className="w-36 text-[11px]">Rig No</label>
-              <span>:</span>
+          {/* Sub Header Information */}
+          <div className="border-t-2 border-slate-800 p-4 sm:p-5 bg-white space-y-2.5 text-xs">
+            {/* Baris 1: Rig No */}
+            <div className="flex items-center space-x-2 max-w-2xl">
+              <label className="w-[240px] sm:w-[280px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
+                Rig No
+              </label>
+              <span className="font-normal text-slate-700 flex-shrink-0">:</span>
               <input
                 type="text"
                 name="rigNo"
                 value={meta.rigNo}
                 onChange={handleMetaChange}
-                readOnly={isKaryawan}
-                placeholder="Nomor Rig"
-                className={`w-full border-b border-slate-400 bg-transparent px-1 py-0.5 font-bold text-blue-900 focus:outline-none ${
-                  isKaryawan ? 'bg-slate-100 cursor-not-allowed text-slate-700' : ''
+                readOnly={isLocked || isKaryawan}
+                placeholder="Contoh: BMS 01"
+                className={`flex-1 bg-transparent border-b border-slate-800 rounded-none px-1 py-0.5 text-xs font-bold text-slate-900 focus:outline-none focus:border-blue-600 transition-colors ${
+                  isKaryawan ? 'cursor-not-allowed opacity-90' : ''
                 }`}
                 required
               />
             </div>
-            <div className="flex items-center space-x-2 max-w-md">
-              <label className="w-36 text-[11px]">Rig Location</label>
-              <span>:</span>
+
+            {/* Baris 2: Rig Location */}
+            <div className="flex items-center space-x-2 max-w-2xl">
+              <label className="w-[240px] sm:w-[280px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
+                Rig Location
+              </label>
+              <span className="font-normal text-slate-700 flex-shrink-0">:</span>
               <input
                 type="text"
                 name="rigLocation"
                 value={meta.rigLocation}
                 onChange={handleMetaChange}
+                readOnly={isLocked}
                 placeholder="Lokasi Rig"
-                className="w-full border-b border-slate-400 bg-transparent px-1 py-0.5 focus:outline-none"
+                className="flex-1 bg-transparent border-b border-slate-800 rounded-none px-1 py-0.5 text-xs font-semibold text-slate-900 focus:outline-none focus:border-blue-600 transition-colors"
                 required
               />
             </div>
-            <div className="flex items-center space-x-2 max-w-md">
-              <label className="w-36 text-[11px]">Date of inspection</label>
-              <span>:</span>
+
+            {/* Baris 3: Date of inspection */}
+            <div className="flex items-center space-x-2 max-w-2xl">
+              <label className="w-[240px] sm:w-[280px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
+                Date of inspection
+              </label>
+              <span className="font-normal text-slate-700 flex-shrink-0">:</span>
               <input
                 type="date"
                 name="inspectionDate"
                 value={meta.inspectionDate}
                 onChange={handleMetaChange}
-                className="w-full border-b border-slate-400 bg-transparent px-1 py-0.5 font-bold focus:outline-none"
+                readOnly={isLocked}
+                className="flex-1 bg-transparent border-b border-slate-800 rounded-none px-1 py-0.5 text-xs font-semibold text-slate-900 focus:outline-none focus:border-blue-600 transition-colors"
+                required
+              />
+            </div>
+
+            {/* Baris 4: Last Inspection Date */}
+            <div className="flex items-center space-x-2 max-w-2xl">
+              <label className="w-[240px] sm:w-[280px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
+                Last Inspection Date <span className="text-rose-500 font-bold">*</span>
+              </label>
+              <span className="font-normal text-slate-700 flex-shrink-0">:</span>
+              <input
+                type="date"
+                name="lastInspectionDate"
+                data-last-inspection
+                value={meta.lastInspectionDate || ''}
+                onChange={handleMetaChange}
+                readOnly={isLocked}
+                className="flex-1 bg-transparent border-b border-slate-800 rounded-none px-1 py-0.5 text-xs font-semibold text-slate-900 focus:outline-none focus:border-blue-600 transition-colors"
                 required
               />
             </div>
@@ -268,7 +303,7 @@ export default function StretcherForm({ onBack, currentUser, overrideRigNo = nul
         </div>
 
         {/* TABEL CHECKLIST ITEM */}
-        <div className="overflow-x-auto border-2 border-slate-800">
+        <div className="overflow-x-auto border-2 border-slate-800 pointer-events-auto table-scrollbar">
           <table className="w-full border-collapse text-[11px] text-slate-900 min-w-[700px]">
             <thead>
               <tr className="bg-slate-200 font-bold text-center border-b-2 border-slate-800">
@@ -314,18 +349,36 @@ export default function StretcherForm({ onBack, currentUser, overrideRigNo = nul
 
                   {/* Remarks */}
                   <td className="p-1">
-                    <input
-                      type="text"
-                      value={item.remarks}
-                      onChange={(e) => handleItemRemarksChange(item.id, e.target.value)}
-                      placeholder="Catatan..."
-                      className="w-full bg-transparent focus:outline-none px-1 py-0.5"
-                    />
+                    {(() => {
+                      const isDamaged = isStatusDamaged(item.condition);
+                      const isMissing = isDamaged && !item.remarks?.trim();
+                      return (
+                        <div>
+                          <input
+                            type="text"
+                            value={item.remarks}
+                            onChange={(e) => handleItemRemarksChange(item.id, e.target.value)}
+                            placeholder={isDamaged ? "Wajib isi catatan..." : "Catatan..."}
+                            className={`w-full bg-transparent focus:outline-none px-1 py-0.5 transition-colors ${
+                              isMissing
+                                ? 'border border-red-500 bg-red-50/50 text-red-900 placeholder-red-400 font-medium rounded'
+                                : 'border-b border-transparent focus:border-blue-500'
+                            }`}
+                          />
+                          {isMissing && (
+                            <span className="text-[8px] font-bold text-red-600 block mt-0.5 leading-tight">
+                              * Wajib isi catatan kerusakan
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </td>
                 </tr>
               ))}
             </tbody>
           </table>
+        </div>
         </div>
 
         {/* Tanda Tangan Digital 2 Pihak (HFO & TOOLPUSHER) */}
@@ -359,7 +412,6 @@ export default function StretcherForm({ onBack, currentUser, overrideRigNo = nul
           onExportPdf={handleExportStretcherPdf}
           onExportExcel={handleExportStretcherExcel}
           saveState={saveState}
-          onReviewReport={handleReviewReport}
           recordId={recordId}
         />
       </form>

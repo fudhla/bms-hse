@@ -13,14 +13,16 @@ import {
   X, 
   Check, 
   Camera, 
-  Info 
+  Info,
+  Edit3,
+  Save
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
 // Panduan Khusus per Form
 const FORM_GUIDES = {
   'apar': {
-    title: 'Panduan Inspeksi APAR (Alat Pemadam Api Ringan)',
+    title: 'Panduan APAR Inspection',
     docNo: 'BMSD/13/FO/HSE/12/25',
     points: [
       'Pastikan jarum manometer tekanan berada pada zona HIJAU (14-17 bar).',
@@ -31,7 +33,7 @@ const FORM_GUIDES = {
     ]
   },
   'harness': {
-    title: 'Panduan Inspeksi Full Body Harness & Lanyard',
+    title: 'Panduan Full Body Harness Inspection',
     docNo: 'BMSD/17/FO/HSE/08/26',
     points: [
       'Periksa ke-9 komponen utama: Webbing, Karabiner, D-Ring, Buckle, Jahitan, Tali, Absorber, Trauma Strap, Label.',
@@ -42,7 +44,7 @@ const FORM_GUIDES = {
     ]
   },
   'apd': {
-    title: 'Panduan Inspeksi APD / PPE Karyawan',
+    title: 'Panduan PPE / APD Inspection',
     docNo: 'BMSD/22/FO/HSE/01/26',
     points: [
       'Periksa kelengkapan APD standar per kru rig: Helm (Hardhat), Kacamata (Safety Glasses), Sepatu Boot, Sarung Tangan, Coverall.',
@@ -52,7 +54,7 @@ const FORM_GUIDES = {
     ]
   },
   'eyewash': {
-    title: 'Panduan Inspeksi Eyewash Station & Safety Shower',
+    title: 'Panduan Eye Wash & Shower Inspection',
     docNo: 'BMSD/44/FO/HSE/12/25',
     points: [
       'Buka kran shower dan pastikan semprotan air mengalir lancar dan jernih.',
@@ -62,7 +64,7 @@ const FORM_GUIDES = {
     ]
   },
   'firstaid': {
-    title: 'Panduan Inspeksi Kotak P3K (First Aid Box)',
+    title: 'Panduan First Aid Box Inspection',
     docNo: 'BMSD/46/FO/HSE/04/25',
     points: [
       'Cocokkan jumlah isi obat, plester, kassa steril, dan antiseptik dengan standar minimal.',
@@ -72,7 +74,7 @@ const FORM_GUIDES = {
     ]
   },
   'oxigent': {
-    title: 'Panduan Inspeksi Tabung Oksigen Medis',
+    title: 'Panduan Oxygen Inspection',
     docNo: 'BMSD/47/FO/HSE/08/21',
     points: [
       'Cek tekanan tabung pada regulator (minimal tekanan siap pakai > 1000 psi).',
@@ -82,7 +84,7 @@ const FORM_GUIDES = {
     ]
   },
   'scba': {
-    title: 'Panduan Inspeksi SCBA (Self-Contained Breathing Apparatus)',
+    title: 'Panduan SCBA Inspection',
     docNo: 'BMSD/43/FO/HSE/06/25',
     points: [
       'Tekanan tabung SCBA wajib berada di atas 270 - 300 bar (zona aman pemakaian).',
@@ -92,7 +94,7 @@ const FORM_GUIDES = {
     ]
   },
   'spillkit': {
-    title: 'Panduan Inspeksi Spill Kit (Tanggap Darurat Tumpahan)',
+    title: 'Panduan Spill Kit Inspection',
     docNo: 'BMSD/48/FO/HSE/09/21',
     points: [
       'Periksa kelengkapan bantalan penyerap oli (absorbent pads, boom/sock, pillow).',
@@ -102,7 +104,7 @@ const FORM_GUIDES = {
     ]
   },
   'stretcher': {
-    title: 'Panduan Inspeksi Tandu Evakuasi (Stretcher)',
+    title: 'Panduan Stretcher Inspection',
     docNo: 'BMSD/45/FO/HSE/06/20',
     points: [
       'Periksa kondisi rangka tandu basket / lipat dari retak, bengkok, atau korosi.',
@@ -121,6 +123,9 @@ export default function FormActionHeader({
   isLocked,
   isAdmin = false,
   adminEditMode = false,
+  onStartAdminEdit,
+  onCancelAdminEdit,
+  onSaveAdminEdit,
   onExportPdf,
   onExportExcel,
   title,
@@ -133,41 +138,135 @@ export default function FormActionHeader({
   const effectiveIsAdmin = isAdmin || user?.role === 'admin' || user?.username === 'admin_besmindo';
   const [showGuideModal, setShowGuideModal] = useState(false);
 
+  const isSubmitted = status === 'submitted' || statusLaporan === 'Submitted' || statusLaporan === 'Approved';
+
   // Ambil info guide berdasarkan docNo atau form type
   const matchedKey = Object.keys(FORM_GUIDES).find(key => {
-    return docNo && docNo.toLowerCase().includes(key) || 
+    return (docNo && docNo.toLowerCase().includes(key)) || 
       (FORM_GUIDES[key].docNo && docNo && FORM_GUIDES[key].docNo.replace(/\s+/g, '') === docNo.replace(/\s+/g, ''));
-  }) || 'apar';
+  });
 
-  const guide = FORM_GUIDES[matchedKey] || FORM_GUIDES['apar'];
+  const guide = matchedKey ? FORM_GUIDES[matchedKey] : {
+    title: title ? `Panduan ${title}` : 'Panduan Formulir Inspeksi K3',
+    docNo: docNo || 'BMSD/FO/HSE/STANDARD',
+    points: [
+      'Periksa secara seksama setiap komponen yang tercantum pada tabel inspeksi.',
+      'Tandai checklist kondisi komponen dengan teliti (✓ untuk Baik, ✕ untuk Rusak/Cacat, N/A jika Tidak Berlaku).',
+      'Jika ditemukan anomali atau kerusakan, berikan catatan temuan secara jelas di kolom yang disediakan.',
+      'Lengkapi tanda tangan digital penanggung jawab (HFO & Toolpusher) sebelum mengirim laporan final.'
+    ]
+  };
 
   return (
     <>
-      {/* ── BANNER PERINGATAN REVISI DARI ADMIN (JIKA STATUS = REVISION) ── */}
-      {statusLaporan === 'Revision' && (
-        <div className="mb-4 p-4 rounded-2xl bg-orange-50 border-2 border-orange-400 text-orange-950 shadow-sm animate-in fade-in duration-200">
-          <div className="flex items-start gap-3">
-            <div className="p-2 rounded-xl bg-orange-600 text-white flex-shrink-0 shadow-xs animate-pulse">
-              <AlertTriangle className="w-5 h-5" />
-            </div>
-            <div className="flex-1 min-w-0">
-              <div className="flex items-center gap-2 flex-wrap mb-1">
-                <span className="font-extrabold text-xs sm:text-sm text-orange-950 tracking-wide uppercase">
-                  Perlu Revisi dari Rig
-                </span>
-                <span className="text-[10px] sm:text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-orange-100 text-orange-700 border border-orange-300">
-                  Catatan Administrator HSE
-                </span>
+      {/* ── BANNER STATUS PENGUNCIAN & KONTROL EDIT ADMIN ── */}
+      {isSubmitted && (
+        <div className="mb-4">
+          {!effectiveIsAdmin ? (
+            /* Banner User Biasa (Rig / HFO) — Mode Read-Only Penuh (Terkunci) */
+            <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-300 dark:bg-emerald-950/40 dark:border-emerald-800 shadow-sm animate-in fade-in duration-200">
+              <div className="flex items-center gap-3">
+                <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center flex-shrink-0 shadow-sm">
+                  <Lock className="w-4 h-4 text-white" />
+                </div>
+                <div className="flex-1 min-w-0">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 dark:bg-emerald-900/80 dark:text-emerald-300 border border-emerald-300">
+                      SUBMITTED (SAH / SELESAI)
+                    </span>
+                  </div>
+                  <p className="text-xs text-slate-700 dark:text-slate-300 mt-1 font-medium">
+                    Laporan telah disubmit dan terkunci. Perubahan data hanya dapat dilakukan oleh Administrator HSE.
+                  </p>
+                </div>
               </div>
-              <div className="text-xs sm:text-sm text-slate-800 whitespace-pre-wrap font-medium leading-relaxed bg-white/80 p-3 rounded-xl border border-orange-200 shadow-2xs mt-1.5">
-                {catatanAdmin || 'Mohon periksa kembali data checklist formulir ini dan lengkapi bagian yang belum sesuai.'}
-              </div>
-              <p className="text-[11px] text-orange-900 mt-2 font-semibold flex items-center gap-1.5">
-                <span>ℹ️</span>
-                Formulir telah dibuka kembali untuk diedit. Setelah selesai memperbaiki, silakan klik tombol <strong>"Kirim Ulang Laporan"</strong> di bagian bawah halaman.
-              </p>
             </div>
-          </div>
+          ) : !adminEditMode ? (
+            /* Banner Administrator — Mode Pratinjau Read-Only Awal (Ada Tombol Edit Formulir) */
+            <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-300 dark:bg-emerald-950/40 dark:border-emerald-800 shadow-sm animate-in fade-in duration-200">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-emerald-600 text-white flex items-center justify-center flex-shrink-0 shadow-sm">
+                    <ShieldCheck className="w-5 h-5 text-white" />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-emerald-100 text-emerald-800 dark:bg-emerald-900/80 dark:text-emerald-300 border border-emerald-300">
+                        SUBMITTED (SAH / SELESAI)
+                      </span>
+                      <span className="text-[11px] text-slate-500 dark:text-slate-400 font-semibold">
+                        (Mode Pratinjau Read-Only)
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-700 dark:text-slate-300 mt-0.5 font-medium">
+                      Laporan telah disubmit dan terkunci bagi User. Sebagai Admin, Anda dapat mengedit isian formulir ini.
+                    </p>
+                  </div>
+                </div>
+
+                {onStartAdminEdit && (
+                  <button
+                    type="button"
+                    onClick={onStartAdminEdit}
+                    className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 active:bg-indigo-800 text-white text-xs font-bold transition shadow-sm hover:shadow cursor-pointer whitespace-nowrap"
+                  >
+                    <Edit3 className="w-4 h-4 text-white" />
+                    <span>Edit Formulir</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          ) : (
+            /* Banner Administrator — Mode Edit Terbuka (Ada Tombol Simpan Perubahan & Batal Edit) */
+            <div className="p-4 rounded-2xl bg-blue-50 border-2 border-blue-400 dark:bg-blue-950/50 dark:border-blue-700 shadow-md animate-in fade-in duration-200">
+              <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+                <div className="flex items-center gap-3">
+                  <div className="w-9 h-9 rounded-xl bg-blue-600 text-white flex items-center justify-center flex-shrink-0 shadow-sm animate-pulse">
+                    <Edit3 className="w-4 h-4 text-white" />
+                  </div>
+                  <div>
+                    <div className="flex items-center gap-2 flex-wrap">
+                      <span className="px-2.5 py-0.5 rounded-full text-[10px] font-black uppercase tracking-wider bg-blue-600 text-white shadow-xs">
+                        MODE EDIT ADMINISTRATOR
+                      </span>
+                      <span className="text-[11px] text-blue-800 dark:text-blue-200 font-bold">
+                        Semua isian formulir terbuka untuk dikoreksi
+                      </span>
+                    </div>
+                    <p className="text-xs text-slate-700 dark:text-slate-300 mt-0.5 font-medium">
+                      Lakukan koreksi data tabel atau header, lalu klik Simpan Perubahan untuk memperbarui database.
+                    </p>
+                  </div>
+                </div>
+
+                <div className="flex items-center gap-2">
+                  {onCancelAdminEdit && (
+                    <button
+                      type="button"
+                      onClick={onCancelAdminEdit}
+                      disabled={submitting}
+                      className="inline-flex items-center gap-1.5 px-3.5 py-2 rounded-xl bg-slate-200 hover:bg-slate-300 active:bg-slate-400 text-slate-700 dark:bg-slate-800 dark:hover:bg-slate-700 dark:text-slate-200 text-xs font-bold transition cursor-pointer"
+                    >
+                      <X className="w-3.5 h-3.5" />
+                      <span>Batal Edit</span>
+                    </button>
+                  )}
+
+                  {onSaveAdminEdit && (
+                    <button
+                      type="button"
+                      onClick={onSaveAdminEdit}
+                      disabled={submitting}
+                      className="inline-flex items-center gap-2 px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white text-xs font-bold transition shadow-sm hover:shadow cursor-pointer disabled:opacity-50"
+                    >
+                      {submitting ? <RefreshCw className="w-3.5 h-3.5 animate-spin text-white" /> : <Save className="w-3.5 h-3.5 text-white" />}
+                      <span>Simpan Perubahan</span>
+                    </button>
+                  )}
+                </div>
+              </div>
+            </div>
+          )}
         </div>
       )}
 
@@ -184,29 +283,26 @@ export default function FormActionHeader({
             <span className="text-slate-800">Kembali</span>
           </button>
 
-          {/* ── Tombol Quick Guide Modal ── */}
-          <button
-            type="button"
-            onClick={() => setShowGuideModal(true)}
-            className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold text-xs transition border border-blue-200 shadow-2xs cursor-pointer"
-            title="Buka panduan & tips pengisian formulir ini"
-          >
-            <BookOpen className="w-3.5 h-3.5 text-blue-600" />
-            <span>Panduan Form</span>
-          </button>
+          {/* ── Tombol Quick Guide Modal (Hanya Tampil untuk User Rig / Non-Admin) ── */}
+          {!effectiveIsAdmin && (
+            <button
+              type="button"
+              onClick={() => setShowGuideModal(true)}
+              className="inline-flex items-center space-x-1.5 px-3 py-1.5 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 font-bold text-xs transition border border-blue-200 shadow-2xs cursor-pointer"
+              title="Buka panduan & tips pengisian formulir ini"
+            >
+              <BookOpen className="w-3.5 h-3.5 text-blue-600" />
+              <span>Panduan Form</span>
+            </button>
+          )}
 
           {/* ── Indikator Status Approval Workflow ── */}
-          {statusLaporan === 'Revision' ? (
-            <span className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-bold text-white bg-orange-500 border border-orange-600 shadow-md animate-pulse">
-              <AlertTriangle className="w-3.5 h-3.5 text-white" />
-              <span>⚠️ Perlu Revisi (Revision)</span>
-            </span>
-          ) : status === 'submitted' || statusLaporan === 'Submitted' || statusLaporan === 'Approved' || isLocked ? (
+          {isSubmitted ? (
             effectiveIsAdmin ? (
               <div className="flex items-center space-x-2">
                 <span className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-900 border border-emerald-300 shadow-xs">
                   <ShieldCheck className="w-3.5 h-3.5 text-emerald-700" />
-                  <span>✓ Terkirim &amp; Sah (Submitted)</span>
+                  <span>SUBMITTED</span>
                 </span>
 
                 {/* Indikator Auto-Save Realtime saat Admin Mengedit */}
@@ -226,7 +322,7 @@ export default function FormActionHeader({
             ) : (
               <span className="inline-flex items-center space-x-1.5 px-3 py-1 rounded-full text-xs font-bold bg-emerald-100 text-emerald-900 border border-emerald-300">
                 <Lock className="w-3 h-3 text-emerald-700" />
-                <span>✓ Terkirim &amp; Sah (Terkunci)</span>
+                <span>SUBMITTED</span>
               </span>
             )
           ) : (

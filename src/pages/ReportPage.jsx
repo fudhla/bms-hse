@@ -14,6 +14,7 @@ import {
 import { jsPDF } from 'jspdf';
 import autoTable from 'jspdf-autotable';
 import { getLogoDataUrl, formatDateDisplay, exportMonthlyRecapExcel } from '../utils/exportUtils';
+import useRigs from '../hooks/useRigs';
 
 const RIG_LIST = [
   'Semua Rig (20 Rig)',
@@ -25,15 +26,15 @@ const RIG_LIST = [
 
 const FORM_LIST = [
   { key: 'all', label: 'Semua 9 Formulir HSE' },
-  { key: 'apar', label: 'APAR (Pemadam Api Ringan - Standar & Hybrid)' },
-  { key: 'apd', label: 'APD / PPE (Alat Pelindung Diri)' },
-  { key: 'eyewash', label: 'Eye Wash & Shower Inspection Form' },
-  { key: 'firstaid', label: 'First Aid Box (Kotak P3K)' },
-  { key: 'harness', label: 'Full Body Harness & Lanyard' },
-  { key: 'oxigent', label: 'Tabung & Regulator Oksigen Medis' },
-  { key: 'scba', label: 'SCBA (Self-Contained Breathing Apparatus)' },
-  { key: 'spillkit', label: 'Spill Kit Tumpahan Minyak' },
-  { key: 'stretcher', label: 'Tandu Evakuasi Darurat (Stretcher)' }
+  { key: 'apar', label: 'APAR Inspection' },
+  { key: 'apd', label: 'PPE / APD Inspection' },
+  { key: 'eyewash', label: 'Eye Wash & Shower Inspection' },
+  { key: 'firstaid', label: 'First Aid Box Inspection' },
+  { key: 'harness', label: 'Full Body Harness Inspection' },
+  { key: 'oxigent', label: 'Oxygen Inspection' },
+  { key: 'scba', label: 'SCBA Inspection' },
+  { key: 'spillkit', label: 'Spill Kit Inspection' },
+  { key: 'stretcher', label: 'Stretcher Inspection' }
 ];
 
 const MONTH_LIST = [
@@ -57,7 +58,8 @@ export default function ReportPage() {
   const { selectedMonth: globalMonth, selectedYear: globalYear } = usePeriod();
   const [selectedMonth, setSelectedMonth] = useState(() => String(globalMonth || '10'));
   const [selectedYear, setSelectedYear] = useState(() => String(globalYear || '2026'));
-  const [selectedRig, setSelectedRig] = useState('Semua Rig (20 Rig)');
+  const { rigs } = useRigs();
+  const [selectedRig, setSelectedRig] = useState('ALL');
   const [selectedForm, setSelectedForm] = useState('all');
 
   const [generatingPdf, setGeneratingPdf] = useState(false);
@@ -74,12 +76,13 @@ export default function ReportPage() {
     setAlertSuccess('');
 
     try {
-      const rigText = selectedRig.replace(/\s+/g, '_');
+      const isAllRigs = !selectedRig || selectedRig === 'ALL' || selectedRig === 'all' || selectedRig.startsWith('Semua Rig');
+      const rigText = isAllRigs ? 'SEMUA_RIG' : selectedRig.replace(/\s+/g, '_');
       const monthUpper = getMonthName(selectedMonth).toUpperCase();
       const filename = `MASTER_REPORT_HSE_${rigText}_${monthUpper}_${selectedYear}.pdf`;
 
       // 1. Fetch data dari backend sesuai filter
-      const rigParam = selectedRig === 'Semua Rig (20 Rig)' ? 'all' : selectedRig;
+      const rigParam = isAllRigs ? 'all' : selectedRig;
       const formParam = selectedForm;
       let inspectionsData = [];
       try {
@@ -94,13 +97,7 @@ export default function ReportPage() {
 
       // Jika data kosong, siapkan matriks Rig resmi
       if (inspectionsData.length === 0) {
-        const fallbackRigs = [
-          'BMS 01', 'BMS 02', 'BMS 03', 'BMS 03A', 'BMS 05',
-          'BMS 06', 'BMS 07', 'BMS 08', 'BMS 09', 'BMS 10',
-          'BMS 11', 'BMS 15', 'BMS 16', 'BMS 17', 'BMS 18',
-          'BMS 19', 'BMS 20', 'BMS 21', 'BMS 22', 'BMS 23'
-        ];
-        const targetRigs = selectedRig === 'Semua Rig (20 Rig)' ? fallbackRigs : [selectedRig];
+        const targetRigs = isAllRigs ? rigs : [selectedRig];
         inspectionsData = targetRigs.map((r, i) => ({
           id: `MTR-${selectedYear}${selectedMonth.padStart(2, '0')}-${String(i + 1).padStart(2, '0')}`,
           rig_no: r,
@@ -179,7 +176,7 @@ export default function ReportPage() {
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(6.8);
       doc.setTextColor(2, 132, 199);
-      const rigScopeText = selectedRig === 'Semua Rig (20 Rig)' ? 'Cakupan: Seluruh Unit Operasional (20 Rig Resmi)' : `Cakupan: Unit Operasional ${selectedRig}`;
+      const rigScopeText = isAllRigs ? `Cakupan: Seluruh Unit Operasional (${rigs.length} Rig Resmi)` : `Cakupan: Unit Operasional ${selectedRig}`;
       doc.text(rigScopeText, col2X + (col2Width / 2), headerY + 18.5, { align: 'center' });
 
       // Kolom 3: Dokumen Metadata (Kanan - 3 Baris)
@@ -223,7 +220,7 @@ export default function ReportPage() {
       doc.setTextColor(30, 41, 59);
 
       const periodLabel = `Periode: ${getMonthName(selectedMonth)} ${selectedYear}`;
-      const rigLabel = `Rig: ${selectedRig}`;
+      const rigLabel = isAllRigs ? `Semua Rig (${rigs.length} Rig)` : `Rig: ${selectedRig}`;
       const selectedFormObj = FORM_LIST.find((f) => f.key === selectedForm);
       const formLabel = `Formulir: ${selectedFormObj ? selectedFormObj.label : selectedForm}`;
       const totalLabel = `Total Terdata: ${inspectionsData.length} Laporan`;
@@ -439,10 +436,11 @@ export default function ReportPage() {
     setAlertSuccess('');
 
     try {
-      const rigText = selectedRig.replace(/\s+/g, '_');
+      const isAllRigs = !selectedRig || selectedRig === 'ALL' || selectedRig === 'all' || selectedRig.startsWith('Semua Rig');
+      const rigText = isAllRigs ? 'SEMUA_RIG' : selectedRig.replace(/\s+/g, '_');
       const filename = `REKAPITULASI_MASTER_HSE_${rigText}_${getMonthName(selectedMonth).toUpperCase()}_${selectedYear}.xlsx`;
 
-      const rigParam = selectedRig === 'Semua Rig (20 Rig)' ? 'all' : selectedRig;
+      const rigParam = isAllRigs ? 'all' : selectedRig;
       const formParam = selectedForm;
       let data = [];
       try {
@@ -456,13 +454,7 @@ export default function ReportPage() {
       }
 
       if (data.length === 0) {
-        const fallbackRigs = [
-          'BMS 01', 'BMS 02', 'BMS 03', 'BMS 03A', 'BMS 05',
-          'BMS 06', 'BMS 07', 'BMS 08', 'BMS 09', 'BMS 10',
-          'BMS 11', 'BMS 15', 'BMS 16', 'BMS 17', 'BMS 18',
-          'BMS 19', 'BMS 20', 'BMS 21', 'BMS 22', 'BMS 23'
-        ];
-        const targetRigs = selectedRig === 'Semua Rig (20 Rig)' ? fallbackRigs : [selectedRig];
+        const targetRigs = isAllRigs ? rigs : [selectedRig];
         data = targetRigs.map((r, i) => ({
           id: `MTR-${selectedYear}${selectedMonth.padStart(2, '0')}-${String(i + 1).padStart(2, '0')}`,
           rig_no: r,
@@ -476,10 +468,10 @@ export default function ReportPage() {
         }));
       }
 
-      const filterLabel = `${selectedRig} • ${getMonthName(selectedMonth)} ${selectedYear} • ${FORM_LIST.find((f) => f.key === selectedForm)?.label || 'Semua Formulir'}`;
+      const filterLabel = `${isAllRigs ? `Semua Rig (${rigs.length} Rig)` : selectedRig} • ${getMonthName(selectedMonth)} ${selectedYear} • ${FORM_LIST.find((f) => f.key === selectedForm)?.label || 'Semua Formulir'}`;
       await exportMonthlyRecapExcel(data, filterLabel);
 
-      setAlertSuccess(`File Spreadsheet Excel berhasil diekspor dan diunduh: "${filename}". Matriks data mencakup 20 Rig PT. Besmindo.`);
+      setAlertSuccess(`File Spreadsheet Excel berhasil diekspor dan diunduh: "${filename}". Matriks data mencakup ${rigs.length} Rig PT. Besmindo.`);
     } catch (err) {
       console.error('Error export excel:', err);
       alert('Gagal mengekspor file Excel: ' + (err.message || err));
@@ -581,12 +573,13 @@ export default function ReportPage() {
               onChange={(e) => setSelectedRig(e.target.value)}
               className="w-full bg-slate-50 dark:bg-slate-800 border border-slate-300 dark:border-slate-700 rounded-xl px-3 py-2.5 text-xs font-bold text-slate-800 dark:text-slate-100 focus:outline-none focus:ring-2 focus:ring-blue-500 cursor-pointer shadow-xs"
             >
-              {RIG_LIST.map((rig) => (
+              <option value="ALL">Semua Rig ({rigs.length} Rig Operasional)</option>
+              {rigs.map((rig) => (
                 <option key={rig} value={rig}>{rig}</option>
               ))}
             </select>
             <p className="text-[11px] text-slate-400">
-              Lingkup: <strong>{selectedRig === 'Semua Rig (20 Rig)' ? 'Semua Unit Operasional' : `Rig ${selectedRig}`}</strong>
+              Lingkup: <strong>{(!selectedRig || selectedRig === 'ALL' || selectedRig === 'all' || selectedRig.startsWith('Semua Rig')) ? 'Semua Unit Operasional' : `Rig ${selectedRig}`}</strong>
             </p>
           </div>
 

@@ -6,7 +6,7 @@ import { generateOxigentPDF, generateOxigentExcel } from '../../utils/exportUtil
 import FormActionHeader from './FormActionHeader';
 import FormSubmitFooter from './FormSubmitFooter';
 import DigitalSignatureSection from './DigitalSignatureSection';
-import AdminApprovalPanel from './AdminApprovalPanel';
+import { isOxigentRowDamaged } from '../../utils/formValidationUtils';
 
 // Template baris awal
 const CREATE_EMPTY_ROW = (id) => ({
@@ -67,7 +67,9 @@ export default function OxigentForm({ onBack, currentUser, overrideRigNo = null,
     message,
     validateBeforeSubmit,
     handleFinalSubmit,
-    handleReviewReport,
+    handleAdminStartEdit,
+    handleAdminCancelEdit,
+    handleAdminSaveEdit,
     buildExportPayload
   } = useInspectionForm({
     formId: 'oxigent',
@@ -138,7 +140,7 @@ export default function OxigentForm({ onBack, currentUser, overrideRigNo = null,
   };
 
   const handleSignatureChange = (roleKey, sigData) => {
-    if (isLocked && !isAdmin) return;
+    if (isLocked) return;
     setMeta(prev => {
       const newSignatures = { ...(prev.signatures || {}) };
       if (sigData) {
@@ -171,6 +173,7 @@ export default function OxigentForm({ onBack, currentUser, overrideRigNo = null,
     <div className="form-sheet rounded-xl border border-slate-300 shadow-md p-4 sm:p-6 max-w-[1200px] mx-auto text-xs font-sans">
       {/* Bar Tombol Kontrol Header & Auto-Save / Export */}
       <FormActionHeader
+        title="Oxygen Inspection"
         onBack={onBack}
         docNo="BMSD/47/FO/HSE/08/21"
         status={status}
@@ -182,7 +185,9 @@ export default function OxigentForm({ onBack, currentUser, overrideRigNo = null,
         onExportExcel={handleExportOxigentExcel}
         statusLaporan={statusLaporan}
         catatanAdmin={catatanAdmin}
-        onReviewReport={handleReviewReport}
+        onStartAdminEdit={handleAdminStartEdit}
+        onCancelAdminEdit={handleAdminCancelEdit}
+        onSaveAdminEdit={handleAdminSaveEdit}
         submitting={submitting}
       />
 
@@ -195,6 +200,7 @@ export default function OxigentForm({ onBack, currentUser, overrideRigNo = null,
       )}
 
       <form onSubmit={handleSubmit} className="space-y-6">
+        <div className={`space-y-6 ${isLocked ? 'pointer-events-none select-text' : ''}`}>
         {/* KOP FORMULIR FISIK */}
         <div className="border-2 border-slate-800 text-slate-900">
           <div className="grid grid-cols-12 divide-x-2 divide-y-2 sm:divide-y-0 divide-slate-800 items-center">
@@ -207,16 +213,13 @@ export default function OxigentForm({ onBack, currentUser, overrideRigNo = null,
               />
             </div>
 
-            {/* Title Section */}
-            <div className="col-span-12 sm:col-span-6 p-2 text-center flex flex-col justify-center bg-slate-50">
-              <h1 className="font-extrabold text-sm sm:text-base text-slate-900 uppercase">
-                PT. Besmindo Materi Sewatama
+            {/* Title Section (2 Baris: Judul Resmi Huruf Kapital & Subjudul Bahasa Indonesia) */}
+            <div className="col-span-12 sm:col-span-6 p-2 text-center flex flex-col items-center justify-center bg-slate-50">
+              <h1 className="font-black text-sm sm:text-base text-slate-900 uppercase tracking-wide">
+                OXYGEN INSPECTION
               </h1>
-              <p className="font-bold text-xs text-slate-800">
-                Oxigent Monthly Inspection Form
-              </p>
-              <p className="font-semibold text-[11px] text-slate-600 italic">
-                Lembar Pemeriksaan Bulanan Alat Pasok Pernafasan
+              <p className="font-semibold text-xs text-slate-600 italic mt-0.5">
+                Lembar Pemeriksaan Bulanan Alat Pasok Pernafasan Oksigen
               </p>
             </div>
 
@@ -238,42 +241,57 @@ export default function OxigentForm({ onBack, currentUser, overrideRigNo = null,
           </div>
 
           {/* Sub Header (Inspection date, Last Inspection Date, Rig No) */}
-          <div className="border-t-2 border-slate-800 p-3 bg-slate-50 space-y-2 text-xs font-bold">
-            <div className="flex items-center space-x-2 max-w-md">
-              <label className="w-56 text-[11px]">Inspection date / tanggal pemeriksaan</label>
-              <span>:</span>
+          <div className="border-t-2 border-slate-800 p-4 sm:p-5 bg-white space-y-2.5 text-xs">
+            {/* Baris 1: Inspection date / tanggal pemeriksaan */}
+            <div className="flex items-center space-x-2 max-w-2xl">
+              <label className="w-[280px] sm:w-[320px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
+                Inspection date / tanggal pemeriksaan
+              </label>
+              <span className="font-normal text-slate-700 flex-shrink-0">:</span>
               <input
                 type="date"
                 name="inspectionDate"
                 value={meta.inspectionDate}
                 onChange={handleMetaChange}
-                className="w-full border-b border-slate-400 bg-transparent px-1 py-0.5 font-bold focus:outline-none"
+                readOnly={isLocked}
+                className="flex-1 bg-transparent border-b border-slate-800 rounded-none px-1 py-0.5 text-xs font-semibold text-slate-900 focus:outline-none focus:border-blue-600 transition-colors"
                 required
               />
             </div>
-            <div className="flex items-center space-x-2 max-w-md">
-              <label className="w-56 text-[11px]">Last Inspection Date / Tanggal Pemeriksaan Terakhir</label>
-              <span>:</span>
+
+            {/* Baris 2: Last Inspection Date / Tanggal Pemeriksaan Terakhir */}
+            <div className="flex items-center space-x-2 max-w-2xl">
+              <label className="w-[280px] sm:w-[320px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
+                Last Inspection Date / Tanggal Pemeriksaan Terakhir <span className="text-rose-500 font-bold">*</span>
+              </label>
+              <span className="font-normal text-slate-700 flex-shrink-0">:</span>
               <input
                 type="date"
                 name="lastInspectionDate"
+                data-last-inspection
                 value={meta.lastInspectionDate}
                 onChange={handleMetaChange}
-                className="w-full border-b border-slate-400 bg-transparent px-1 py-0.5 focus:outline-none"
+                readOnly={isLocked}
+                className="flex-1 bg-transparent border-b border-slate-800 rounded-none px-1 py-0.5 text-xs font-semibold text-slate-900 focus:outline-none focus:border-blue-600 transition-colors"
+                required
               />
             </div>
-            <div className="flex items-center space-x-2 max-w-md">
-              <label className="w-56 text-[11px]">Rig No / Nomor rig</label>
-              <span>:</span>
+
+            {/* Baris 3: Rig No */}
+            <div className="flex items-center space-x-2 max-w-2xl">
+              <label className="w-[280px] sm:w-[320px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
+                Rig No
+              </label>
+              <span className="font-normal text-slate-700 flex-shrink-0">:</span>
               <input
                 type="text"
                 name="rigNo"
                 value={meta.rigNo}
                 onChange={handleMetaChange}
-                readOnly={isKaryawan}
-                placeholder="Nomor Rig"
-                className={`w-full border-b border-slate-400 bg-transparent px-1 py-0.5 font-bold text-blue-900 focus:outline-none ${
-                  isKaryawan ? 'bg-slate-100 cursor-not-allowed text-slate-700' : ''
+                readOnly={isLocked || isKaryawan}
+                placeholder="Contoh: BMS 01"
+                className={`flex-1 bg-transparent border-b border-slate-800 rounded-none px-1 py-0.5 text-xs font-bold text-slate-900 focus:outline-none focus:border-blue-600 transition-colors ${
+                  isKaryawan ? 'cursor-not-allowed opacity-90' : ''
                 }`}
                 required
               />
@@ -282,7 +300,7 @@ export default function OxigentForm({ onBack, currentUser, overrideRigNo = null,
         </div>
 
         {/* TABEL PEMERIKSAAN OKSIGEN */}
-        <div className="overflow-x-auto border-2 border-slate-800">
+        <div className="overflow-x-auto border-2 border-slate-800 pointer-events-auto table-scrollbar">
           <table className="w-full border-collapse text-[10px] text-slate-900 min-w-[950px]">
             <thead>
               <tr className="bg-slate-300 font-bold text-center border-b-2 border-slate-800 uppercase">
@@ -458,13 +476,30 @@ export default function OxigentForm({ onBack, currentUser, overrideRigNo = null,
 
                   {/* Rekomendasi */}
                   <td className="border-r border-slate-800 p-1">
-                    <input
-                      type="text"
-                      value={row.rekomendasi}
-                      onChange={(e) => handleItemChange(index, 'rekomendasi', e.target.value)}
-                      placeholder="Catatan / tindakan..."
-                      className="w-full bg-transparent border-b border-slate-300 focus:outline-none"
-                    />
+                    {(() => {
+                      const isDamaged = isOxigentRowDamaged(row);
+                      const isMissing = isDamaged && !row.rekomendasi?.trim();
+                      return (
+                        <div>
+                          <input
+                            type="text"
+                            value={row.rekomendasi}
+                            onChange={(e) => handleItemChange(index, 'rekomendasi', e.target.value)}
+                            placeholder={isDamaged ? "Wajib isi catatan..." : "Catatan / tindakan..."}
+                            className={`w-full bg-transparent border-b focus:outline-none transition-colors ${
+                              isMissing
+                                ? 'border-red-500 bg-red-50/50 text-red-900 placeholder-red-400 font-medium'
+                                : 'border-slate-300'
+                            }`}
+                          />
+                          {isMissing && (
+                            <span className="text-[8px] font-bold text-red-600 block mt-0.5 leading-tight">
+                              * Wajib isi catatan kerusakan
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </td>
 
                   {/* Action Remove */}
@@ -494,6 +529,7 @@ export default function OxigentForm({ onBack, currentUser, overrideRigNo = null,
             <Plus className="w-4 h-4" />
             <span>Tambah Tabung Oksigen</span>
           </button>
+        </div>
         </div>
 
         {/* Tanda Tangan Digital 2 Pihak (HFO & TOOLPUSHER) */}
@@ -527,7 +563,6 @@ export default function OxigentForm({ onBack, currentUser, overrideRigNo = null,
           onExportPdf={handleExportOxigentPdf}
           onExportExcel={handleExportOxigentExcel}
           saveState={saveState}
-          onReviewReport={handleReviewReport}
           recordId={recordId}
         />
       </form>

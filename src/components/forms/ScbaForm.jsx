@@ -6,7 +6,7 @@ import { generateScbaPDF, generateScbaExcel } from '../../utils/exportUtils';
 import FormActionHeader from './FormActionHeader';
 import FormSubmitFooter from './FormSubmitFooter';
 import DigitalSignatureSection from './DigitalSignatureSection';
-import AdminApprovalPanel from './AdminApprovalPanel';
+import { isScbaRowDamaged } from '../../utils/formValidationUtils';
 
 // Helper pembuat baris awal SCBA & ELSA
 const createScbaRow = (id = Date.now()) => ({
@@ -117,7 +117,9 @@ export default function ScbaForm({ onBack, currentUser, overrideRigNo = null, vi
     message,
     validateBeforeSubmit,
     handleFinalSubmit,
-    handleReviewReport,
+    handleAdminStartEdit,
+    handleAdminCancelEdit,
+    handleAdminSaveEdit,
     buildExportPayload,
     initialData
   } = useInspectionForm({
@@ -302,7 +304,7 @@ export default function ScbaForm({ onBack, currentUser, overrideRigNo = null, vi
   };
 
   const handleSignatureChange = (roleKey, sigData) => {
-    if (isLocked && !isAdmin) return;
+    if (isLocked) return;
     setMeta(prev => {
       const newSignatures = { ...(prev.signatures || {}) };
       if (sigData) {
@@ -362,7 +364,7 @@ export default function ScbaForm({ onBack, currentUser, overrideRigNo = null, vi
               e.stopPropagation();
               handleToggle('ok');
             }}
-            disabled={isLocked}
+            readOnly={isLocked}
             title="✓ (Bagus / Normal)"
             className="w-4 h-4 text-emerald-600 accent-emerald-600 focus:ring-0 cursor-pointer"
           />
@@ -382,7 +384,7 @@ export default function ScbaForm({ onBack, currentUser, overrideRigNo = null, vi
               e.stopPropagation();
               handleToggle('bad');
             }}
-            disabled={isLocked}
+            readOnly={isLocked}
             title="✕ (Rusak / Tidak Normal)"
             className="w-4 h-4 text-rose-600 accent-rose-600 focus:ring-0 cursor-pointer"
           />
@@ -395,6 +397,7 @@ export default function ScbaForm({ onBack, currentUser, overrideRigNo = null, vi
     <div className="form-sheet rounded-xl border border-slate-300 shadow-md p-4 sm:p-6 max-w-[1600px] mx-auto text-xs font-sans">
       {/* Header Bar Kontrol & Auto-Save / Export */}
       <FormActionHeader
+        title="SCBA Inspection"
         onBack={onBack}
         docNo="BMSD/43/FO/HSE/06/25"
         status={status}
@@ -406,7 +409,9 @@ export default function ScbaForm({ onBack, currentUser, overrideRigNo = null, vi
         onExportExcel={handleExportScbaExcel}
         statusLaporan={statusLaporan}
         catatanAdmin={catatanAdmin}
-        onReviewReport={handleReviewReport}
+        onStartAdminEdit={handleAdminStartEdit}
+        onCancelAdminEdit={handleAdminCancelEdit}
+        onSaveAdminEdit={handleAdminSaveEdit}
         submitting={submitting}
       />
 
@@ -419,6 +424,7 @@ export default function ScbaForm({ onBack, currentUser, overrideRigNo = null, vi
       )}
 
       <form onSubmit={handleSubmit} className="space-y-6">
+        <div className={`space-y-6 ${isLocked ? 'pointer-events-none select-text' : ''}`}>
         {/* KOP FORMULIR FISIK */}
         <div className="border-2 border-slate-800 text-slate-900 bg-white">
           <div className="grid grid-cols-12 divide-x-2 divide-y-2 sm:divide-y-0 divide-slate-800 items-center">
@@ -435,15 +441,12 @@ export default function ScbaForm({ onBack, currentUser, overrideRigNo = null, vi
               />
             </div>
 
-            {/* Title Section */}
-            <div className="col-span-12 sm:col-span-6 p-2 text-center flex flex-col justify-center bg-slate-50">
-              <h1 className="font-extrabold text-sm sm:text-base text-slate-900 uppercase">
-                PT. Besmindo Materi Sewatama
+            {/* Title Section (2 Baris: Judul Resmi Huruf Kapital & Subjudul Bahasa Indonesia) */}
+            <div className="col-span-12 sm:col-span-6 p-2 text-center flex flex-col items-center justify-center bg-slate-50">
+              <h1 className="font-black text-sm sm:text-base text-slate-900 uppercase tracking-wide">
+                SCBA INSPECTION
               </h1>
-              <p className="font-bold text-xs text-slate-800">
-                SCBA Monthly Inspection Form
-              </p>
-              <p className="font-semibold text-[11px] text-slate-600 italic">
+              <p className="font-semibold text-xs text-slate-600 italic mt-0.5">
                 Lembar Pemeriksaan Bulanan Alat Pasok Pernafasan
               </p>
             </div>
@@ -465,45 +468,58 @@ export default function ScbaForm({ onBack, currentUser, overrideRigNo = null, vi
             </div>
           </div>
 
-          {/* Sub Header (Tanggal & Rig) */}
-          <div className="border-t-2 border-slate-800 p-2.5 bg-slate-50 grid grid-cols-1 md:grid-cols-3 gap-4 font-bold text-xs">
-            <div className="flex items-center space-x-2">
-              <label className="w-48 text-[11px] text-slate-700">Inspection date / tanggal pemeriksaan</label>
-              <span>:</span>
+          {/* Sub Header (Inspection date, Last Inspection Date, Rig No) */}
+          <div className="border-t-2 border-slate-800 p-4 sm:p-5 bg-white space-y-2.5 text-xs">
+            {/* Baris 1: Inspection date / tanggal pemeriksaan */}
+            <div className="flex items-center space-x-2 max-w-2xl">
+              <label className="w-[280px] sm:w-[320px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
+                Inspection date / tanggal pemeriksaan
+              </label>
+              <span className="font-normal text-slate-700 flex-shrink-0">:</span>
               <input
                 type="date"
                 name="inspectionDate"
                 value={meta.inspectionDate}
                 onChange={handleMetaChange}
-                disabled={isLocked}
-                className="w-full border-b border-slate-400 bg-transparent px-1 py-0.5 font-bold focus:outline-none focus:border-blue-600"
+                readOnly={isLocked}
+                className="flex-1 bg-transparent border-b border-slate-800 rounded-none px-1 py-0.5 text-xs font-semibold text-slate-900 focus:outline-none focus:border-blue-600 transition-colors"
                 required
               />
             </div>
-            <div className="flex items-center space-x-2">
-              <label className="w-56 text-[11px] text-slate-700">Last Inspection Date / Tanggal Terakhir</label>
-              <span>:</span>
+
+            {/* Baris 2: Last Inspection Date / Tanggal Pemeriksaan Terakhir */}
+            <div className="flex items-center space-x-2 max-w-2xl">
+              <label className="w-[280px] sm:w-[320px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
+                Last Inspection Date / Tanggal Pemeriksaan Terakhir <span className="text-rose-500 font-bold">*</span>
+              </label>
+              <span className="font-normal text-slate-700 flex-shrink-0">:</span>
               <input
                 type="date"
                 name="lastInspectionDate"
+                data-last-inspection
                 value={meta.lastInspectionDate}
                 onChange={handleMetaChange}
-                disabled={isLocked}
-                className="w-full border-b border-slate-400 bg-transparent px-1 py-0.5 font-bold focus:outline-none focus:border-blue-600"
+                readOnly={isLocked}
+                className="flex-1 bg-transparent border-b border-slate-800 rounded-none px-1 py-0.5 text-xs font-semibold text-slate-900 focus:outline-none focus:border-blue-600 transition-colors"
+                required
               />
             </div>
-            <div className="flex items-center space-x-2">
-              <label className="w-32 text-[11px] text-slate-700">Rig No / Nomor rig</label>
-              <span>:</span>
+
+            {/* Baris 3: Rig No */}
+            <div className="flex items-center space-x-2 max-w-2xl">
+              <label className="w-[280px] sm:w-[320px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
+                Rig No
+              </label>
+              <span className="font-normal text-slate-700 flex-shrink-0">:</span>
               <input
                 type="text"
                 name="rigNo"
                 value={meta.rigNo}
                 onChange={handleMetaChange}
-                readOnly={isKaryawan}
-                placeholder="Rig No"
-                className={`w-full border-b border-slate-400 bg-transparent px-1 py-0.5 font-bold text-blue-900 focus:outline-none ${
-                  isKaryawan ? 'bg-slate-100 cursor-not-allowed text-slate-700' : ''
+                readOnly={isLocked || isKaryawan}
+                placeholder="Contoh: BMS 01"
+                className={`flex-1 bg-transparent border-b border-slate-800 rounded-none px-1 py-0.5 text-xs font-bold text-slate-900 focus:outline-none focus:border-blue-600 transition-colors ${
+                  isKaryawan ? 'cursor-not-allowed opacity-90' : ''
                 }`}
                 required
               />
@@ -533,7 +549,7 @@ export default function ScbaForm({ onBack, currentUser, overrideRigNo = null, vi
         </div>
 
         {/* TABEL INSPEKSI SCBA BULANAN */}
-        <div className="overflow-x-auto border-2 border-slate-800 bg-white">
+        <div className="overflow-x-auto border-2 border-slate-800 bg-white pointer-events-auto table-scrollbar">
           <table className="w-full border-collapse text-[10px] text-slate-900 min-w-[1300px]">
             <thead>
               {/* Header Row 1 */}
@@ -627,7 +643,7 @@ export default function ScbaForm({ onBack, currentUser, overrideRigNo = null, vi
                       value={item.sn}
                       onChange={(e) => handleScbaChange(idx, 'sn', e.target.value)}
                       placeholder="Merk / S/N Unit SCBA..."
-                      disabled={isLocked}
+                      readOnly={isLocked}
                       className="w-full bg-transparent border-b border-transparent hover:border-slate-300 focus:border-blue-600 focus:outline-none font-semibold text-slate-800 px-1 py-0.5"
                     />
                   </td>
@@ -639,7 +655,7 @@ export default function ScbaForm({ onBack, currentUser, overrideRigNo = null, vi
                       value={item.penempatan}
                       onChange={(e) => handleScbaChange(idx, 'penempatan', e.target.value)}
                       placeholder="Lokasi / Area..."
-                      disabled={isLocked}
+                      readOnly={isLocked}
                       className="w-full bg-transparent border-b border-transparent hover:border-slate-300 focus:border-blue-600 focus:outline-none px-1 py-0.5"
                     />
                   </td>
@@ -656,9 +672,9 @@ export default function ScbaForm({ onBack, currentUser, overrideRigNo = null, vi
                       type="date"
                       value={getSafeDateValue(item.certValidDate || item.certStartDate)}
                       onChange={(e) => handleScbaChange(idx, 'certValidDate', e.target.value)}
-                      disabled={isLocked}
+                      readOnly={isLocked}
                       title="Tanggal Berlaku Sertifikat"
-                      className="w-full text-[10px] font-medium text-slate-800 bg-slate-50 border border-slate-300 rounded px-1 py-0.5 focus:border-blue-600 focus:bg-white focus:outline-none transition disabled:opacity-75 disabled:bg-slate-100 cursor-pointer"
+                      className="w-full text-[10px] font-medium text-slate-800 bg-slate-50 border border-slate-300 rounded px-1 py-0.5 focus:border-blue-600 focus:bg-white focus:outline-none transition cursor-pointer"
                     />
                   </td>
                   <td className="border-r border-slate-800 p-1 text-center bg-white min-w-[105px]">
@@ -666,9 +682,9 @@ export default function ScbaForm({ onBack, currentUser, overrideRigNo = null, vi
                       type="date"
                       value={getSafeDateValue(item.certExpireDate || item.certDate || (getSafeDateValue(item.cert)))}
                       onChange={(e) => handleScbaChange(idx, 'certExpireDate', e.target.value)}
-                      disabled={isLocked}
+                      readOnly={isLocked}
                       title="Tanggal Expire Sertifikat"
-                      className="w-full text-[10px] font-medium text-slate-800 bg-slate-50 border border-slate-300 rounded px-1 py-0.5 focus:border-blue-600 focus:bg-white focus:outline-none transition disabled:opacity-75 disabled:bg-slate-100 cursor-pointer"
+                      className="w-full text-[10px] font-medium text-slate-800 bg-slate-50 border border-slate-300 rounded px-1 py-0.5 focus:border-blue-600 focus:bg-white focus:outline-none transition cursor-pointer"
                     />
                   </td>
 
@@ -686,14 +702,31 @@ export default function ScbaForm({ onBack, currentUser, overrideRigNo = null, vi
 
                   {/* REKOMENDASI */}
                   <td className="border-r border-slate-800 p-1">
-                    <input
-                      type="text"
-                      value={item.rekomendasi}
-                      onChange={(e) => handleScbaChange(idx, 'rekomendasi', e.target.value)}
-                      placeholder="Catatan..."
-                      disabled={isLocked}
-                      className="w-full bg-transparent border-b border-transparent hover:border-slate-300 focus:border-blue-600 focus:outline-none px-1 py-0.5"
-                    />
+                    {(() => {
+                      const isDamaged = isScbaRowDamaged(item);
+                      const isMissing = isDamaged && !item.rekomendasi?.trim();
+                      return (
+                        <div>
+                          <input
+                            type="text"
+                            value={item.rekomendasi}
+                            onChange={(e) => handleScbaChange(idx, 'rekomendasi', e.target.value)}
+                            placeholder={isDamaged ? "Wajib isi catatan..." : "Catatan..."}
+                            readOnly={isLocked}
+                            className={`w-full bg-transparent border-b focus:outline-none px-1 py-0.5 transition-colors ${
+                              isMissing
+                                ? 'border-red-500 bg-red-50/50 text-red-900 placeholder-red-400 font-medium'
+                                : 'border-transparent hover:border-slate-300 focus:border-blue-600'
+                            }`}
+                          />
+                          {isMissing && (
+                            <span className="text-[8px] font-bold text-red-600 block mt-0.5 leading-tight">
+                              * Wajib isi catatan kerusakan
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </td>
 
                   {/* ACTION */}
@@ -748,7 +781,7 @@ export default function ScbaForm({ onBack, currentUser, overrideRigNo = null, vi
                       value={item.sn}
                       onChange={(e) => handleElsaChange(idx, 'sn', e.target.value)}
                       placeholder="Merk / S/N Unit ELSA..."
-                      disabled={isLocked}
+                      readOnly={isLocked}
                       className="w-full bg-transparent border-b border-transparent hover:border-slate-300 focus:border-purple-600 focus:outline-none font-semibold text-slate-800 px-1 py-0.5"
                     />
                   </td>
@@ -760,7 +793,7 @@ export default function ScbaForm({ onBack, currentUser, overrideRigNo = null, vi
                       value={item.penempatan}
                       onChange={(e) => handleElsaChange(idx, 'penempatan', e.target.value)}
                       placeholder="Lokasi / Area..."
-                      disabled={isLocked}
+                      readOnly={isLocked}
                       className="w-full bg-transparent border-b border-transparent hover:border-slate-300 focus:border-purple-600 focus:outline-none px-1 py-0.5"
                     />
                   </td>
@@ -777,9 +810,9 @@ export default function ScbaForm({ onBack, currentUser, overrideRigNo = null, vi
                       type="date"
                       value={getSafeDateValue(item.certValidDate || item.certStartDate)}
                       onChange={(e) => handleElsaChange(idx, 'certValidDate', e.target.value)}
-                      disabled={isLocked}
+                      readOnly={isLocked}
                       title="Tanggal Berlaku Sertifikat"
-                      className="w-full text-[10px] font-medium text-slate-800 bg-slate-50 border border-purple-300 rounded px-1 py-0.5 focus:border-purple-600 focus:bg-white focus:outline-none transition disabled:opacity-75 disabled:bg-slate-100 cursor-pointer"
+                      className="w-full text-[10px] font-medium text-slate-800 bg-slate-50 border border-purple-300 rounded px-1 py-0.5 focus:border-purple-600 focus:bg-white focus:outline-none transition cursor-pointer"
                     />
                   </td>
                   <td className="border-r border-slate-800 p-1 text-center bg-white min-w-[105px]">
@@ -787,9 +820,9 @@ export default function ScbaForm({ onBack, currentUser, overrideRigNo = null, vi
                       type="date"
                       value={getSafeDateValue(item.certExpireDate || item.certDate || (getSafeDateValue(item.cert)))}
                       onChange={(e) => handleElsaChange(idx, 'certExpireDate', e.target.value)}
-                      disabled={isLocked}
+                      readOnly={isLocked}
                       title="Tanggal Expire Sertifikat"
-                      className="w-full text-[10px] font-medium text-slate-800 bg-slate-50 border border-purple-300 rounded px-1 py-0.5 focus:border-purple-600 focus:bg-white focus:outline-none transition disabled:opacity-75 disabled:bg-slate-100 cursor-pointer"
+                      className="w-full text-[10px] font-medium text-slate-800 bg-slate-50 border border-purple-300 rounded px-1 py-0.5 focus:border-purple-600 focus:bg-white focus:outline-none transition cursor-pointer"
                     />
                   </td>
 
@@ -809,14 +842,31 @@ export default function ScbaForm({ onBack, currentUser, overrideRigNo = null, vi
 
                   {/* REKOMENDASI */}
                   <td className="border-r border-slate-800 p-1">
-                    <input
-                      type="text"
-                      value={item.rekomendasi}
-                      onChange={(e) => handleElsaChange(idx, 'rekomendasi', e.target.value)}
-                      placeholder="Catatan..."
-                      disabled={isLocked}
-                      className="w-full bg-transparent border-b border-transparent hover:border-slate-300 focus:border-purple-600 focus:outline-none px-1 py-0.5"
-                    />
+                    {(() => {
+                      const isDamaged = isScbaRowDamaged(item);
+                      const isMissing = isDamaged && !item.rekomendasi?.trim();
+                      return (
+                        <div>
+                          <input
+                            type="text"
+                            value={item.rekomendasi}
+                            onChange={(e) => handleElsaChange(idx, 'rekomendasi', e.target.value)}
+                            placeholder={isDamaged ? "Wajib isi catatan..." : "Catatan..."}
+                            readOnly={isLocked}
+                            className={`w-full bg-transparent border-b focus:outline-none px-1 py-0.5 transition-colors ${
+                              isMissing
+                                ? 'border-red-500 bg-red-50/50 text-red-900 placeholder-red-400 font-medium'
+                                : 'border-transparent hover:border-slate-300 focus:border-purple-600'
+                            }`}
+                          />
+                          {isMissing && (
+                            <span className="text-[8px] font-bold text-red-600 block mt-0.5 leading-tight">
+                              * Wajib isi catatan kerusakan
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </td>
 
                   {/* ACTION */}
@@ -837,6 +887,7 @@ export default function ScbaForm({ onBack, currentUser, overrideRigNo = null, vi
               ))}
             </tbody>
           </table>
+        </div>
         </div>
 
         {/* Tanda Tangan Digital 2 Pihak (HFO & TOOLPUSHER) */}
@@ -870,7 +921,6 @@ export default function ScbaForm({ onBack, currentUser, overrideRigNo = null, vi
           onExportPdf={handleExportScbaPdf}
           onExportExcel={handleExportScbaExcel}
           saveState={saveState}
-          onReviewReport={handleReviewReport}
           recordId={recordId}
         />
       </form>

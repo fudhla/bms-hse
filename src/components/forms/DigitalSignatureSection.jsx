@@ -40,16 +40,16 @@ export const DEFAULT_SIGNATURE_ROLES = [
   {
     key: 'hfo',
     fallbackKey: 'wfo',
-    label: 'HFO (HES Field Officer)',
-    sublabel: 'Safety Officer / Pengawas HSE',
+    label: 'Inspected by / Diperiksa oleh',
+    sublabel: 'HES Field Officer',
     icon: ShieldCheck,
     badgeColor: 'bg-emerald-100 text-emerald-800 border-emerald-200',
-    defaultRoleTitle: 'HES Field Officer (HFO)'
+    defaultRoleTitle: 'HES Field Officer'
   },
   {
     key: 'toolpush',
-    label: 'TOOLPUSHER (Tool Pusher)',
-    sublabel: 'Pimpinan Rig / Supervisor',
+    label: 'Acknowledged by / Diketahui Oleh',
+    sublabel: 'Tool Pusher',
     icon: HardHat,
     badgeColor: 'bg-amber-100 text-amber-800 border-amber-200',
     defaultRoleTitle: 'Tool Pusher'
@@ -60,17 +60,17 @@ export const HARNESS_SIGNATURE_ROLES = [
   {
     key: 'hfo',
     fallbackKey: 'wfo',
-    label: 'HFO (HES Field Officer)',
-    sublabel: 'Safety Officer / Pengawas HSE',
+    label: 'Inspected by / Diperiksa oleh',
+    sublabel: 'HES Field Officer',
     icon: ShieldCheck,
     badgeColor: 'bg-emerald-100 text-emerald-800 border-emerald-200',
-    defaultRoleTitle: 'HES Field Officer (HFO)'
+    defaultRoleTitle: 'HES Field Officer'
   },
   {
     key: 'derickman',
     fallbackKey: 'toolpush',
-    label: 'DERICKMAN',
-    sublabel: 'Pekerja Ketinggian / Derickman',
+    label: 'Acknowledged by / Diketahui Oleh',
+    sublabel: 'Derickman',
     icon: HardHat,
     badgeColor: 'bg-amber-100 text-amber-800 border-amber-200',
     defaultRoleTitle: 'Derickman'
@@ -94,7 +94,7 @@ export const validateInspectionSignatures = (signatures, targetRef = null) => {
   const toolpushSig = getSigImage(sigs.toolpush) || getSigImage(sigs.derickman);
 
   if (!hfoSig || !toolpushSig) {
-    const errorMsg = 'Gagal menyimpan! Tanda tangan HFO dan Toolpusher wajib diisi sebagai bukti validasi inspeksi.';
+    const errorMsg = 'Gagal menyimpan! Tanda tangan Inspected by (HES Field Officer) dan Acknowledged by (Tool Pusher / Derickman) wajib diisi sebagai bukti validasi inspeksi.';
     
     // Auto-scroll ke bagian tanda tangan jika gagal
     if (targetRef?.current) {
@@ -160,8 +160,8 @@ const DigitalSignatureSection = React.forwardRef(function DigitalSignatureSectio
     inkColorRef.current = inkColor;
   }, [inkColor]);
 
-  // Status apakah input tanda tangan bisa diedit
-  const canEdit = !isLocked || (isAdmin && adminEditMode) || isAdmin;
+  // Status apakah input tanda tangan bisa diedit (hanya bisa jika tidak terkunci)
+  const canEdit = !isLocked;
 
   // ─── Setup Canvas saat Modal Dibuka & Registrasi Non-Passive Touch di HP ─────
   useEffect(() => {
@@ -393,11 +393,11 @@ const DigitalSignatureSection = React.forwardRef(function DigitalSignatureSectio
             <span>Tanda Tangan Digital Pemeriksaan (Digital Signatures)</span>
           </h3>
           <p className="text-[11px] text-slate-500 mt-0.5">
-            {instructionText || 'Wajib ditandatangani oleh HFO (HES Field Officer) dan Toolpusher. Sentuh tombol untuk menandatangani langsung di HP atau Laptop.'}
+            {instructionText || 'Wajib ditandatangani oleh Inspected by (HES Field Officer) dan Acknowledged by (Tool Pusher). Sentuh tombol untuk menandatangani langsung di HP atau Laptop.'}
           </p>
         </div>
         <span className="text-[10px] font-bold px-2.5 py-1 rounded-full bg-blue-50 text-blue-700 border border-blue-200 shadow-2xs whitespace-nowrap">
-          📱 Touch &amp; Stylus Ready
+          Touch &amp; Stylus Ready
         </span>
       </div>
 
@@ -433,7 +433,7 @@ const DigitalSignatureSection = React.forwardRef(function DigitalSignatureSectio
                   <span className={`text-[10px] font-bold px-2.5 py-0.5 rounded-full border flex-shrink-0 ${
                     hasSig ? 'bg-emerald-100 text-emerald-800 border-emerald-300' : 'bg-slate-100 text-slate-600 border-slate-200'
                   }`}>
-                    {hasSig ? '✓ Sah / Selesai' : 'Belum Ditandatangani'}
+                    {hasSig ? 'Sah / Selesai' : 'Belum Ditandatangani'}
                   </span>
                 </div>
 
@@ -443,7 +443,7 @@ const DigitalSignatureSection = React.forwardRef(function DigitalSignatureSectio
 
                 {/* Box Display Tanda Tangan */}
                 <div 
-                  className={`w-full h-32 rounded-xl border flex flex-col items-center justify-center relative overflow-hidden transition-all duration-200 ${
+                  className={`w-full min-h-[148px] sm:min-h-[156px] rounded-xl border flex flex-col items-center justify-between relative overflow-hidden transition-all duration-200 ${
                     hasSig
                       ? 'bg-white border-slate-200 shadow-inner'
                       : canEdit 
@@ -456,25 +456,34 @@ const DigitalSignatureSection = React.forwardRef(function DigitalSignatureSectio
                   title={canEdit ? 'Klik untuk membuka Pad Tanda Tangan' : 'Form terkunci'}
                 >
                   {hasSig ? (
-                    <div className="w-full h-full p-2.5 flex flex-col items-center justify-between">
-                      <img
-                        src={sig.image}
-                        alt={`TTD ${role.label}`}
-                        className="max-h-20 w-auto object-contain my-auto pointer-events-none"
-                      />
-                      {/* Garis tanda tangan */}
-                      <div className="w-4/5 h-px bg-slate-300 my-0.5" />
-                      <div className="text-xs font-black text-slate-900 truncate max-w-full">
-                        {sig.name}
+                    <div className="w-full h-full p-3 flex flex-col items-center justify-between flex-1">
+                      {/* Area Gambar Tanda Tangan */}
+                      <div className="flex-1 w-full flex items-center justify-center py-1">
+                        <img
+                          src={sig.image}
+                          alt={`TTD ${role.label}`}
+                          className="max-h-16 w-auto max-w-[85%] object-contain pointer-events-none drop-shadow-xs"
+                        />
+                      </div>
+
+                      {/* Garis & Nama Penanda Tangan (Terlihat Utuh, Bersih & Bebas Clipping) */}
+                      <div className="w-full flex flex-col items-center pt-1.5 pb-0.5 shrink-0">
+                        <div className="w-4/5 max-w-[220px] h-px bg-slate-300 mb-1.5" />
+                        <div className="text-xs font-black text-slate-900 truncate max-w-full text-center leading-tight">
+                          {sig.name}
+                        </div>
+                        <div className="text-[10px] font-bold text-slate-500 uppercase tracking-wider text-center mt-0.5 leading-normal">
+                          {role.sublabel}
+                        </div>
                       </div>
                     </div>
                   ) : (
-                    <div className="p-3 text-center flex flex-col items-center justify-center space-y-1.5">
+                    <div className="p-4 text-center flex flex-col items-center justify-center space-y-1.5 h-full my-auto flex-1">
                       <div className="w-10 h-10 rounded-2xl bg-blue-50 text-blue-600 flex items-center justify-center group-hover:scale-110 transition-transform shadow-2xs">
                         <PenTool className="w-5 h-5" />
                       </div>
                       <span className="text-xs font-bold text-slate-700 group-hover:text-blue-700 transition-colors">
-                        {canEdit ? 'Klik untuk Bubuhkan TTD' : 'Belum Ditandatangani'}
+                        {canEdit ? `Bubuhkan TTD (${role.sublabel})` : 'Belum Ditandatangani'}
                       </span>
                       <span className="text-[10px] text-slate-400">
                         {canEdit ? 'Sentuh layar HP atau gunakan mouse' : 'Dokumen Terkunci'}
@@ -487,7 +496,7 @@ const DigitalSignatureSection = React.forwardRef(function DigitalSignatureSectio
                     <button
                       type="button"
                       onClick={(e) => handleRemoveSignature(role.key, e)}
-                      className="absolute top-2 right-2 p-1.5 rounded-lg bg-white/95 hover:bg-rose-50 text-slate-400 hover:text-rose-600 border border-slate-200 transition shadow-xs cursor-pointer"
+                      className="absolute top-2 right-2 p-1.5 rounded-lg bg-white/95 hover:bg-rose-50 text-slate-400 hover:text-rose-600 border border-slate-200 transition shadow-xs cursor-pointer z-10"
                       title="Hapus tanda tangan ini"
                     >
                       <Trash2 className="w-3.5 h-3.5" />
@@ -708,22 +717,23 @@ const DigitalSignatureSection = React.forwardRef(function DigitalSignatureSectio
 
                   {/* Garis Dasar / Panduan Tanda Tangan di Bagian Bawah */}
                   <div className="absolute inset-x-8 bottom-7 pointer-events-none flex flex-col items-center z-0">
-                    <div className="w-full border-b border-dashed border-slate-300 relative">
-                      <span className="absolute -left-1 -top-2.5 text-xs font-bold text-slate-400">✕</span>
-                    </div>
-                    <span className="text-[10px] font-medium text-slate-400 mt-1 tracking-wide">
+                    <div className="w-full border-b border-dashed border-slate-300" />
+                    <span className="text-[10.5px] font-medium text-slate-400 mt-1.5 tracking-wide">
                       ( Goreskan tanda tangan di atas garis panduan ini )
                     </span>
                   </div>
                 </div>
 
-                <div className="mt-2 flex items-center justify-between text-[11px] text-slate-500 px-0.5">
-                  <span className="flex items-center gap-1 text-slate-600 font-medium">
-                    <span>✨ Sentuh &amp; tarik langsung pada layar HP.</span>
-                  </span>
-                  <span className="hidden sm:inline italic text-slate-400">
-                    Tips: Putar ponsel ke posisi horizontal (landscape) untuk ruang gores lebih luas
-                  </span>
+                {/* Panduan Sentuh & Rotasi Layar (Bersih, Rapi & Elegan) */}
+                <div className="mt-2.5 flex flex-col sm:flex-row sm:items-center justify-between gap-1.5 px-3 py-2 rounded-xl bg-slate-50 border border-slate-200/80 text-[11px]">
+                  <div className="flex items-center gap-2 text-slate-600 font-medium">
+                    <PenTool className="w-3.5 h-3.5 text-blue-600 shrink-0" />
+                    <span>Sentuh &amp; goreskan tanda tangan pada layar sentuh atau gunakan mouse</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 text-slate-500 text-[10.5px]">
+                    <span className="w-1.5 h-1.5 rounded-full bg-blue-500 shrink-0" />
+                    <span>Tips: Gunakan posisi horizontal (landscape) untuk area lebih luas</span>
+                  </div>
                 </div>
               </div>
             </div>

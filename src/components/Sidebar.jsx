@@ -7,16 +7,6 @@ import {
   BarChart3,
   FilePlus2,
   Users,
-  // Karyawan form icons
-  Flame,
-  ShieldAlert,
-  Eye,
-  HeartPulse,
-  Shield,
-  Cylinder,
-  Wind,
-  Box,
-  Activity,
   // Shared & Profile
   LogOut,
   Sun,
@@ -94,15 +84,15 @@ const ADMIN_MENU_GROUPS = [
 ];
 
 const RIG_FORM_MENU = [
-  { id: 'apar',      label: 'Inspeksi APAR',                  icon: Flame,       path: '/apar' },
-  { id: 'apd',       label: 'Inspeksi APD (PPE)',             icon: ShieldAlert, path: '/apd' },
-  { id: 'eyewash',   label: 'Inspeksi Eye Wash & Shower',     icon: Eye,         path: '/eyewash' },
-  { id: 'firstaid',  label: 'Inspeksi Kotak P3K',             icon: HeartPulse,  path: '/firstaid' },
-  { id: 'harness',   label: 'Inspeksi Full Body Harness',     icon: Shield,      path: '/harness' },
-  { id: 'oxigent',   label: 'Inspeksi Tabung Oksigen',        icon: Cylinder,    path: '/oxigent' },
-  { id: 'scba',      label: 'Inspeksi SCBA',                  icon: Wind,        path: '/scba' },
-  { id: 'spillkit',  label: 'Inspeksi Spill Kit',             icon: Box,         path: '/spillkit' },
-  { id: 'stretcher', label: 'Inspeksi Tandu (Stretcher)',     icon: Activity,    path: '/stretcher' },
+  { id: 'apar',      label: 'APAR Inspection',                  path: '/apar' },
+  { id: 'apd',       label: 'PPE / APD Inspection',             path: '/apd' },
+  { id: 'eyewash',   label: 'Eye Wash & Shower Inspection',     path: '/eyewash' },
+  { id: 'firstaid',  label: 'First Aid Box Inspection',         path: '/firstaid' },
+  { id: 'harness',   label: 'Full Body Harness Inspection',     path: '/harness' },
+  { id: 'oxigent',   label: 'Oxygen Inspection',                path: '/oxigent' },
+  { id: 'scba',      label: 'SCBA Inspection',                  path: '/scba' },
+  { id: 'spillkit',  label: 'Spill Kit Inspection',             path: '/spillkit' },
+  { id: 'stretcher', label: 'Stretcher Inspection',             path: '/stretcher' },
 ];
 
 /* ── NavItem Sub-Component (Floating Pill - Enterprise Clean SaaS) ───────── */
@@ -121,12 +111,14 @@ function NavItem({ item, isActive, onClick }) {
         }
       `}
     >
-      <div className="flex items-center space-x-2.5 min-w-0 flex-1 pr-2">
-        <Icon
-          className={`w-4 h-4 flex-shrink-0 transition-colors ${
-            isActive ? 'text-white' : 'text-slate-400 group-hover:text-slate-100'
-          }`}
-        />
+      <div className={`flex items-center min-w-0 flex-1 pr-2 ${Icon ? 'space-x-2.5' : 'pl-1'}`}>
+        {Icon && (
+          <Icon
+            className={`w-4 h-4 flex-shrink-0 transition-colors ${
+              isActive ? 'text-white' : 'text-slate-400 group-hover:text-slate-100'
+            }`}
+          />
+        )}
         <span className="truncate flex-1 text-left">{item.label}</span>
       </div>
 

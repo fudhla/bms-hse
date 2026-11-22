@@ -22,6 +22,10 @@ export const validateInspectionFormStrict = (meta) => {
   const tgl = m.tanggal || m.inspectionDate || m.period;
   const isTanggalValid = Boolean(tgl && String(tgl).trim().length >= 4);
 
+  // 1.1 Cek Tanggal Pemeriksaan Terakhir (Last Inspection Date)
+  const lastTgl = m.lastInspectionDate || m.lastInspection || m.last_inspection_date;
+  const isLastInspectionValid = Boolean(lastTgl && String(lastTgl).trim().length >= 4);
+
   // 2. Cek Nama HFO
   const hfo = 
     m.hfoName ||
@@ -86,6 +90,15 @@ export const validateInspectionFormStrict = (meta) => {
       isValid: false,
       message: 'Harap isi Tanggal Inspeksi sebelum mengunci dokumen formulir.',
       missing: { tanggal: true }
+    };
+  }
+
+  // Kasus Tanggal Pemeriksaan Terakhir (Last Inspection Date) Kosong
+  if (!isLastInspectionValid) {
+    return {
+      isValid: false,
+      message: 'Tanggal Pemeriksaan Terakhir (Last Inspection Date) wajib diisi sebelum formulir dapat disubmit.',
+      missing: { lastInspectionDate: true }
     };
   }
 

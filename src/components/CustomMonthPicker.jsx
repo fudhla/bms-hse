@@ -52,10 +52,23 @@ export default function CustomMonthPicker({
   // State untuk navigasi tahun di dalam Card Popover
   const [viewYear, setViewYear] = useState(selectedYearNum || new Date().getFullYear());
 
+  // Mode tampilan di dalam Popover: 'months' | 'years'
+  const [pickerMode, setPickerMode] = useState('months');
+
+  // Tahun awal untuk tampilan grid 12 tahun (3x4)
+  const [yearGridStart, setYearGridStart] = useState(() => {
+    const yr = selectedYearNum || new Date().getFullYear();
+    return Math.floor((yr - 4) / 12) * 12;
+  });
+
   // Sinkronkan viewYear saat periode berubah atau saat popover dibuka
   useEffect(() => {
     if (selectedYearNum) {
       setViewYear(selectedYearNum);
+      setYearGridStart(Math.floor((selectedYearNum - 4) / 12) * 12);
+    }
+    if (!isOpen) {
+      setPickerMode('months');
     }
   }, [selectedYearNum, isOpen]);
 
@@ -154,67 +167,141 @@ export default function CustomMonthPicker({
         </button>
       )}
 
-      {/* ── 2. CARD POPOVER: CUSTOM MONTH PICKER ── */}
+      {/* ── 2. CARD POPOVER: CUSTOM MONTH & YEAR PICKER ── */}
       {isOpen && (
         <div
           className="absolute right-0 top-full z-50 mt-2 bg-white dark:bg-slate-900 rounded-xl shadow-[0_8px_30px_rgb(0,0,0,0.12)] border border-slate-100 dark:border-slate-800 p-4 w-72 animate-in fade-in zoom-in-95 duration-150"
           style={{ willChange: 'transform, opacity' }}
         >
-          {/* Header: Navigasi Tahun Sederhana */}
-          <div className="flex justify-between items-center mb-4">
-            <button
-              type="button"
-              onClick={() => setViewYear((prev) => prev - 1)}
-              className="p-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 transition-colors cursor-pointer"
-              title="Tahun Sebelumnya"
-              aria-label="Tahun Sebelumnya"
-            >
-              <ChevronLeft className="w-4 h-4" />
-            </button>
-
-            <span className="text-lg font-bold text-slate-700 dark:text-slate-200 select-none">
-              {viewYear}
-            </span>
-
-            <button
-              type="button"
-              onClick={() => setViewYear((prev) => prev + 1)}
-              className="p-2 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 transition-colors cursor-pointer"
-              title="Tahun Berikutnya"
-              aria-label="Tahun Berikutnya"
-            >
-              <ChevronRight className="w-4 h-4" />
-            </button>
-          </div>
-
-          {/* Body: Grid 4 Kolom untuk 12 Bulan */}
-          <div className="grid grid-cols-4 gap-2">
-            {MONTH_SHORT.map((monthName, index) => {
-              const monthNum = index + 1;
-              const isSelected = selectedYearNum === viewYear && selectedMonthNum === monthNum;
-              const isRealThisMonth = realCurrentYear === viewYear && realCurrentMonth === monthNum;
-
-              return (
+          {pickerMode === 'months' ? (
+            <>
+              {/* Header Mode Bulan: Navigasi Tahun & Klik Tahun untuk Buka Grid Tahun */}
+              <div className="flex justify-between items-center mb-3 pb-2 border-b border-slate-100 dark:border-slate-800">
                 <button
-                  key={monthName}
                   type="button"
-                  onClick={() => handleSelectMonth(index)}
-                  className={`py-2 text-sm font-semibold rounded-lg transition-all cursor-pointer relative ${
-                    isSelected
-                      ? 'bg-blue-600 text-white shadow-md shadow-blue-500/30 font-bold scale-[1.02]'
-                      : 'text-slate-600 dark:text-slate-300 hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-slate-800 dark:hover:text-blue-400'
-                  }`}
-                  title={`${MONTH_NAMES[index]} ${viewYear}`}
+                  onClick={() => setViewYear((prev) => prev - 1)}
+                  className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 transition-colors cursor-pointer"
+                  title="Tahun Sebelumnya"
+                  aria-label="Tahun Sebelumnya"
                 >
-                  <span>{monthName}</span>
-                  {/* Subtle dot penanda bulan saat ini jika tidak dipilih */}
-                  {isRealThisMonth && !isSelected && (
-                    <span className="absolute bottom-1 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-blue-500" />
-                  )}
+                  <ChevronLeft className="w-4 h-4" />
                 </button>
-              );
-            })}
-          </div>
+
+                {/* Tombol Tahun Interaktif: Klik untuk buka Grid Pilihan Tahun Cepat */}
+                <button
+                  type="button"
+                  onClick={() => {
+                    setYearGridStart(Math.floor((viewYear - 5) / 12) * 12);
+                    setPickerMode('years');
+                  }}
+                  className="px-2.5 py-1 rounded-lg hover:bg-blue-50 dark:hover:bg-slate-800 text-blue-600 dark:text-cyan-400 font-bold text-base flex items-center gap-1 transition-all cursor-pointer group"
+                  title="Klik untuk memilih tahun jauh (2015, 2020, dll)"
+                >
+                  <span>{viewYear}</span>
+                  <ChevronDown className="w-3.5 h-3.5 text-blue-400 group-hover:translate-y-0.5 transition-transform" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setViewYear((prev) => prev + 1)}
+                  className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 transition-colors cursor-pointer"
+                  title="Tahun Berikutnya"
+                  aria-label="Tahun Berikutnya"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Body: Grid 4 Kolom untuk 12 Bulan */}
+              <div className="grid grid-cols-4 gap-2">
+                {MONTH_SHORT.map((monthName, index) => {
+                  const monthNum = index + 1;
+                  const isSelected = selectedYearNum === viewYear && selectedMonthNum === monthNum;
+                  const isRealThisMonth = realCurrentYear === viewYear && realCurrentMonth === monthNum;
+
+                  return (
+                    <button
+                      key={monthName}
+                      type="button"
+                      onClick={() => handleSelectMonth(index)}
+                      className={`py-2 text-sm font-semibold rounded-lg transition-all cursor-pointer relative ${
+                        isSelected
+                          ? 'bg-blue-600 text-white shadow-md shadow-blue-500/30 font-bold scale-[1.02]'
+                          : 'text-slate-600 dark:text-slate-300 hover:bg-blue-50 hover:text-blue-600 dark:hover:bg-slate-800 dark:hover:text-blue-400'
+                      }`}
+                      title={`${MONTH_NAMES[index]} ${viewYear}`}
+                    >
+                      <span>{monthName}</span>
+                      {/* Subtle dot penanda bulan saat ini jika tidak dipilih */}
+                      {isRealThisMonth && !isSelected && (
+                        <span className="absolute bottom-1 left-1/2 -translate-x-1/2 w-1 h-1 rounded-full bg-blue-500" />
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          ) : (
+            <>
+              {/* Header Mode Tahun: Navigasi Rentang 12 Tahun */}
+              <div className="flex justify-between items-center mb-3 pb-2 border-b border-slate-100 dark:border-slate-800">
+                <button
+                  type="button"
+                  onClick={() => setYearGridStart((prev) => prev - 12)}
+                  className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 transition-colors cursor-pointer"
+                  title="12 Tahun Sebelumnya"
+                >
+                  <ChevronLeft className="w-4 h-4" />
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setPickerMode('months')}
+                  className="px-2 py-0.5 rounded-md hover:bg-slate-100 dark:hover:bg-slate-800 text-sm font-bold text-slate-800 dark:text-slate-100 transition cursor-pointer flex items-center gap-1"
+                  title="Kembali ke pemilihan bulan"
+                >
+                  <span>{yearGridStart} – {yearGridStart + 11}</span>
+                  <span className="text-[10px] text-blue-600 dark:text-cyan-400">▾</span>
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => setYearGridStart((prev) => prev + 12)}
+                  className="p-1.5 hover:bg-slate-100 dark:hover:bg-slate-800 rounded-lg text-slate-500 dark:text-slate-400 hover:text-slate-800 dark:hover:text-slate-100 transition-colors cursor-pointer"
+                  title="12 Tahun Berikutnya"
+                >
+                  <ChevronRight className="w-4 h-4" />
+                </button>
+              </div>
+
+              {/* Grid 12 Tahun (3 Kolom x 4 Baris) */}
+              <div className="grid grid-cols-3 gap-2">
+                {Array.from({ length: 12 }, (_, i) => yearGridStart + i).map((y) => {
+                  const isSelectedYear = y === viewYear;
+                  const isRealYear = y === realCurrentYear;
+                  return (
+                    <button
+                      key={y}
+                      type="button"
+                      onClick={() => {
+                        setViewYear(y);
+                        setPickerMode('months');
+                      }}
+                      className={`py-2 text-xs font-bold rounded-lg transition-all cursor-pointer ${
+                        isSelectedYear
+                          ? 'bg-blue-600 text-white shadow-md shadow-blue-500/30'
+                          : isRealYear
+                          ? 'border border-blue-400 text-blue-600 dark:text-cyan-400 hover:bg-blue-50 dark:hover:bg-blue-950/50'
+                          : 'text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 hover:text-blue-600'
+                      }`}
+                    >
+                      {y}
+                    </button>
+                  );
+                })}
+              </div>
+            </>
+          )}
         </div>
       )}
     </div>

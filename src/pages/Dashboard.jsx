@@ -24,19 +24,19 @@ import { useTheme } from '../context/ThemeContext';
 import { usePeriod } from '../context/PeriodContext';
 import CustomMonthPicker from '../components/CustomMonthPicker';
 import { API_BASE_URL } from '../constants/periodConstants';
+import { isLegacyForm } from '../constants/legacyForms';
 
-// ── 9 FORMULIR STANDAR HSE ──────────────────────────────────────────
-export const FORM_DEFINITIONS = [
-  { id: 'apar',      title: 'APAR Inspection',                 docNo: 'BMSD/13/FO/HSE/12/25', icon: Flame },
-  { id: 'apd',       title: 'APD / PPE Inspection',             docNo: 'BMSD/22/FO/HSE/01/26', icon: ShieldAlert },
-  { id: 'eyewash',   title: 'Eye Wash & Shower Form',          docNo: 'BMSD/44/FO/HSE/12/25', icon: Eye },
-  { id: 'firstaid',  title: 'First Aid Box',                    docNo: 'BMSD/18/FO/HSE/12/25', icon: HeartPulse },
-  { id: 'harness',   title: 'Harness Inspection',               docNo: 'BMSD/20/FO/HSE/12/25', icon: Shield },
-  { id: 'oxigent',   title: 'Oxigent Monthly',                  docNo: 'BMSD/19/FO/HSE/12/25', icon: Cylinder },
-  { id: 'scba',      title: 'SCBA Monthly',                     docNo: 'BMSD/21/FO/HSE/12/25', icon: Wind },
-  { id: 'spillkit',  title: 'Spill Kit Inspection',             docNo: 'BMSD/15/FO/HSE/12/25', icon: Box },
-  { id: 'stretcher', title: 'Stretcher Inspection',             docNo: 'BMSD/14/FO/HSE/12/25', icon: Activity },
-];
+export const ICON_MAP = {
+  apar: Flame,
+  apd: ShieldAlert,
+  eyewash: Eye,
+  firstaid: HeartPulse,
+  harness: Shield,
+  oxigent: Cylinder,
+  scba: Wind,
+  spillkit: Box,
+  stretcher: Activity,
+};
 
 export default function Dashboard({ onSelectForm }) {
   const { user, token } = useAuth();
@@ -108,11 +108,12 @@ export default function Dashboard({ onSelectForm }) {
   const completedRigs = rigList.filter(r => r.is_complete).length;
   const inProgressRigs = rigList.filter(r => !r.is_complete && (r.draft_count > 0 || r.submitted_count > 0)).length;
   const pendingRigs = totalRigs - completedRigs;
-  const totalFormsSubmitted = rigList.reduce((acc, r) => acc + (r.submitted_count || 0), 0);
-  const totalFormsExpected = totalRigs * 9;
-  const overallPercentage = totalFormsExpected > 0 
-    ? Math.round((totalFormsSubmitted / totalFormsExpected) * 100) 
-    : 0;
+  const totalFormsSubmitted = overviewSummary?.total_forms_submitted 
+    ?? rigList.reduce((acc, r) => acc + (r.submitted_count || 0), 0);
+  const totalFormsExpected = overviewSummary?.total_forms_expected 
+    || rigList.reduce((acc, r) => acc + (r.total_forms || (overviewSummary?.forms_count || 9)), 0);
+  const overallPercentage = overviewSummary?.overall_percentage 
+    ?? (totalFormsExpected > 0 ? Math.round((totalFormsSubmitted / totalFormsExpected) * 100) : 0);
 
   // ── Filter Pencarian & Status Rig ──
   const filteredRigs = rigList.filter((r) => {
@@ -315,7 +316,7 @@ export default function Dashboard({ onSelectForm }) {
                 : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
             }`}
           >
-            ✓ Lengkap ({completedRigs})
+            Lengkap ({completedRigs})
           </button>
           <button
             type="button"
@@ -326,7 +327,7 @@ export default function Dashboard({ onSelectForm }) {
                 : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
             }`}
           >
-            ⏳ Ada Draft ({inProgressRigs})
+            Ada Draft ({inProgressRigs})
           </button>
           <button
             type="button"
@@ -337,7 +338,7 @@ export default function Dashboard({ onSelectForm }) {
                 : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
             }`}
           >
-            ✗ Belum ({pendingRigs})
+            Belum Lengkap ({pendingRigs})
           </button>
         </div>
       </div>
@@ -391,8 +392,8 @@ export default function Dashboard({ onSelectForm }) {
                           ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/80 dark:text-amber-300 border-amber-200 dark:border-amber-800'
                           : 'bg-rose-50 text-rose-700 dark:bg-rose-950/80 dark:text-rose-300 border-rose-200 dark:border-rose-800'
                     }`}>
-                      {rig.submitted_count ?? 0}/{rig.total_forms ?? 9} ✓
-                      {(rig.draft_count ?? 0) > 0 && ` · ${rig.draft_count}⏳`}
+                      {rig.submitted_count ?? 0}/{rig.total_forms ?? (rig.forms?.length || 0)} Selesai
+                      {(rig.draft_count ?? 0) > 0 && ` · ${rig.draft_count} Draft`}
                     </span>
                   </div>
 
@@ -408,68 +409,65 @@ export default function Dashboard({ onSelectForm }) {
                     </div>
                   </div>
 
-                  {/* ── 9 MENU FORMULIR INSPEKSI (STATUS DEFAULT 'BELUM' ATAU DARI DB) ── */}
+                  {/* ── DAFTAR FORMULIR INSPEKSI (100% DINAMIS DARI DB) ── */}
                   <div className="space-y-1.5 mt-3 pt-2 border-t border-slate-100 dark:border-slate-800">
-                    {FORM_DEFINITIONS.map((def) => {
-                      // Cari data form spesifik dari rig.forms (jika ada dari backend)
-                      const formRecord = rig.forms?.find(f => f.form_id === def.id);
-                      
+                    {(rig.forms || []).map((item) => {
+                      const formId = item.form_id || item.id;
+                      const formCode = item.form_code || item.doc_no || item.docNo;
+                      const isDynamic = item.is_dynamic || false;
+                      const formTitle = item.title || item.form_name || item.name || 'Formulir HSE';
+
                       // Status: 'submitted', 'draft', atau default 'not_started' (Belum)
-                      const fStatus = formRecord?.status || (formRecord?.is_filled ? 'submitted' : 'not_started');
-                      const statusLaporan = formRecord?.status_laporan || (fStatus === 'submitted' ? 'Submitted' : 'Draft');
-                      const Icon = def.icon;
+                      const fStatus = item?.status || (item?.is_filled ? 'submitted' : (item?.is_draft ? 'draft' : 'not_started'));
+                      const statusLaporan = item?.status_laporan || (fStatus === 'submitted' ? 'Submitted' : 'Draft');
 
-                      const rowClass = statusLaporan === 'Revision'
-                        ? 'bg-orange-100 dark:bg-orange-950/60 hover:bg-orange-200/70 text-orange-800 dark:text-orange-200 border-2 border-orange-500 shadow-sm'
-                        : (statusLaporan === 'Approved' || fStatus === 'submitted')
-                        ? 'bg-emerald-50/50 dark:bg-emerald-950/30 hover:bg-emerald-100/60 text-emerald-900 dark:text-emerald-200'
+                      const rowClass = (statusLaporan === 'Approved' || fStatus === 'submitted' || statusLaporan === 'Submitted')
+                        ? 'bg-emerald-50/60 dark:bg-emerald-950/30 hover:bg-emerald-100/60 text-emerald-900 dark:text-emerald-200 border border-emerald-200/60 dark:border-emerald-800/50'
                         : fStatus === 'draft'
-                        ? 'bg-amber-50/50 dark:bg-amber-950/30 hover:bg-amber-100/60 text-amber-900 dark:text-amber-200'
-                        : 'bg-slate-50 dark:bg-slate-950/60 hover:bg-rose-50/50 dark:hover:bg-rose-950/30 text-slate-600 dark:text-slate-400';
-
-                      const iconClass = statusLaporan === 'Revision'
-                        ? 'text-orange-600 dark:text-orange-400'
-                        : (statusLaporan === 'Approved' || fStatus === 'submitted')
-                        ? 'text-emerald-600 dark:text-emerald-400'
-                        : fStatus === 'draft'
-                        ? 'text-amber-500 dark:text-amber-400'
-                        : 'text-slate-400';
+                        ? 'bg-amber-50/60 dark:bg-amber-950/30 hover:bg-amber-100/60 text-amber-900 dark:text-amber-200 border border-amber-200/60 dark:border-amber-800/50'
+                        : 'bg-red-50/40 dark:bg-red-950/20 hover:bg-red-100/50 text-slate-700 dark:text-slate-300 border border-red-200/40 dark:border-red-900/40';
 
                       return (
                         <div
-                          key={def.id}
-                          onClick={() => onSelectForm && onSelectForm({
-                            formKey: def.id,
-                            rigName: rig.rig_name,
-                            month: selectedMonth,
-                            year: selectedYear
-                          })}
+                          key={formId}
+                          onClick={() => {
+                            const isLegacy = isLegacyForm(formCode) || isLegacyForm(formId);
+                            const linkUrl = isLegacy
+                              ? `/inspeksi/legacy/${encodeURIComponent(formCode || formId)}`
+                              : `/inspeksi/dynamic/${encodeURIComponent(formCode || formId)}`;
+
+                            onSelectForm && onSelectForm({
+                              formKey: formId,
+                              formCode: formCode,
+                              isDynamic: !isLegacy,
+                              linkUrl,
+                              rigName: rig.rig_name,
+                              month: selectedMonth,
+                              year: selectedYear
+                            });
+                          }}
                           className={`flex items-center justify-between p-2 rounded-xl text-xs transition cursor-pointer ${rowClass}`}
-                          title={`Buka formulir ${def.title} (${statusLaporan})`}
+                          title={`Buka formulir ${formTitle} (${statusLaporan})`}
                         >
-                          <div className="flex items-center space-x-2 truncate pr-2">
-                            <Icon className={`w-3.5 h-3.5 flex-shrink-0 ${iconClass}`} />
-                            <span className={`truncate font-semibold ${statusLaporan === 'Revision' ? 'text-orange-800 dark:text-orange-200 font-bold' : ''}`}>{def.title}</span>
+                          <div className="truncate pr-2">
+                            <span className="truncate font-semibold text-xs">
+                              {formTitle}
+                            </span>
                           </div>
 
                           <div className="flex items-center space-x-1.5 flex-shrink-0">
-                            {statusLaporan === 'Revision' ? (
-                              <span className="inline-flex items-center space-x-1 text-[10px] sm:text-xs font-bold text-white bg-orange-500 rounded-full border border-orange-600 px-2.5 sm:px-3 py-0.5 sm:py-1 animate-pulse shadow-md">
-                                <AlertTriangle className="w-3.5 h-3.5 text-white" />
-                                <span>Revisi</span>
-                              </span>
-                            ) : (statusLaporan === 'Approved' || fStatus === 'submitted' || statusLaporan === 'Submitted') ? (
-                              <span className="inline-flex items-center space-x-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-100/60 dark:bg-emerald-900/60 px-1.5 py-0.5 rounded">
+                            {(statusLaporan === 'Approved' || fStatus === 'submitted' || statusLaporan === 'Submitted') ? (
+                              <span className="inline-flex items-center space-x-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-100/70 dark:bg-emerald-950/80 px-2 py-0.5 rounded-md border border-emerald-200 dark:border-emerald-800">
                                 <CheckCircle2 className="w-3 h-3" />
-                                <span>{formRecord?.last_submitted ? String(formRecord.last_submitted).split('T')[0] : 'Selesai'}</span>
+                                <span>{item?.last_submitted ? String(item.last_submitted).split('T')[0] : 'Selesai'}</span>
                               </span>
                             ) : fStatus === 'draft' ? (
-                              <span className="inline-flex items-center space-x-1 text-[10px] font-bold text-amber-600 dark:text-amber-400 bg-amber-100/50 dark:bg-amber-950/60 px-1.5 py-0.5 rounded">
+                              <span className="inline-flex items-center space-x-1 text-[10px] font-bold text-amber-700 dark:text-amber-400 bg-amber-100/70 dark:bg-amber-950/80 px-2 py-0.5 rounded-md border border-amber-200 dark:border-amber-800">
                                 <Clock className="w-3 h-3" />
                                 <span>Draft</span>
                               </span>
                             ) : (
-                              <span className="inline-flex items-center space-x-1 text-[10px] font-bold text-rose-600 dark:text-rose-400 bg-rose-100/50 dark:bg-rose-950/60 px-1.5 py-0.5 rounded">
+                              <span className="inline-flex items-center space-x-1 text-[10px] font-bold text-red-700 dark:text-red-400 bg-red-100/70 dark:bg-red-950/80 px-2 py-0.5 rounded-md border border-red-200 dark:border-red-800">
                                 <XCircle className="w-3 h-3" />
                                 <span>Belum</span>
                               </span>
@@ -485,17 +483,29 @@ export default function Dashboard({ onSelectForm }) {
                 <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex justify-between items-center text-xs">
                   <span className="text-[11px] text-slate-500 font-medium">
                     {rig.is_complete
-                      ? '✓ 9 Formulir Lengkap'
-                      : `${(rig.total_forms || 9) - (rig.submitted_count || 0)} formulir belum selesai`}
+                      ? `${rig.total_forms || rig.forms?.length || 0} Formulir Lengkap`
+                      : `${(rig.total_forms || rig.forms?.length || 0) - (rig.submitted_count || 0)} formulir belum selesai`}
                   </span>
                   <button
                     type="button"
-                    onClick={() => onSelectForm && onSelectForm({
-                      formKey: 'apar',
-                      rigName: rig.rig_name,
-                      month: selectedMonth,
-                      year: selectedYear
-                    })}
+                    onClick={() => {
+                      const targetForm = (rig?.forms && rig.forms.length > 0) ? rig.forms[0] : null;
+                      const formCode = targetForm?.form_code || targetForm?.doc_no || targetForm?.form_id || 'apar';
+                      const isLegacy = isLegacyForm(formCode) || isLegacyForm(targetForm?.form_id);
+                      const linkUrl = isLegacy
+                        ? `/inspeksi/legacy/${encodeURIComponent(formCode)}`
+                        : `/inspeksi/dynamic/${encodeURIComponent(formCode)}`;
+
+                      onSelectForm && onSelectForm({
+                        formKey: targetForm?.form_id || 'apar',
+                        formCode: formCode,
+                        isDynamic: !isLegacy,
+                        linkUrl,
+                        rigName: rig.rig_name,
+                        month: selectedMonth,
+                        year: selectedYear
+                      });
+                    }}
                     className="text-blue-600 dark:text-cyan-400 font-bold hover:underline flex items-center space-x-1 cursor-pointer"
                   >
                     <span>Buka Inspeksi</span>

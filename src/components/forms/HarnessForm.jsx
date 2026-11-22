@@ -15,7 +15,7 @@ import { generateHarnessPDF, generateHarnessExcel } from '../../utils/exportUtil
 import FormActionHeader from './FormActionHeader';
 import FormSubmitFooter from './FormSubmitFooter';
 import DigitalSignatureSection, { HARNESS_SIGNATURE_ROLES } from './DigitalSignatureSection';
-import AdminApprovalPanel from './AdminApprovalPanel';
+import { isHarnessUnitDamaged } from '../../utils/formValidationUtils';
 
 // 9 GAMBAR REFERENSI BAWAAN GLOBAL (STATIC ASSETS DI /public/images/harness/)
 export const defaultHarnessImages = {
@@ -36,21 +36,25 @@ export const CHECKLIST_SECTIONS = [
     komponen: 'WEBBING',
     image: defaultHarnessImages[1],
     items: [
-      'Ada yang terpotong / sobek / terurai',
-      'Terkena panas / percikan api las',
-      'Ada bekas bahan kimia / asam / pelarut',
-      'Terdapat modifikasi yang tidak standar'
+      'Terpotong atau Sobek',
+      'Berubah bentuk / Abrasi karena bergesekan',
+      'Keregangan yang berlebihan',
+      'Rusak karena panas, korosi atau zat kimia'
     ]
   },
   {
     id: 2,
-    komponen: 'SNAP HOOKS & KARABINER',
+    komponen: 'SNAP HOOKS &\nKARABINER',
     image: defaultHarnessImages[2],
     items: [
-      'Ada bengkok / retak / korosi',
-      'Penguncian tidak bekerja dengan baik',
-      'Kait pengaman (keeper) longgar / rusak',
-      'Karat berlebih'
+      'Distorsi ( berubah bentuk )',
+      'Keretakan',
+      'Beban berlebih',
+      'Safety Lock berfungsi dengan baik',
+      'Kondisi pegas Safety Lock yang melemah',
+      'Safety Lock yang tidak presisi',
+      'Korosi / keropos',
+      'Bebas dari kotoran dan penyumbatan'
     ]
   },
   {
@@ -58,19 +62,23 @@ export const CHECKLIST_SECTIONS = [
     komponen: 'D - RINGS',
     image: defaultHarnessImages[3],
     items: [
-      'Bengkok / retak / aus',
-      'Berkarat berlebihan',
-      'Posisi bergeser tidak normal'
+      'D - Ring bergerak baik pada Roller',
+      'Keretakan atau memipih',
+      'Distorsi ( berubah bentuk ) atau aus',
+      'Korosi / keropos',
+      'Beban berlebih'
     ]
   },
   {
     id: 4,
-    komponen: 'BUCKLETS & ADJUSTERS\n(Kancing Sabuk Pengaman)',
+    komponen: 'BUCKLETS &\nADJUSTERS\n(Kancing Sabuk\nPengaman)',
     image: defaultHarnessImages[4],
     items: [
-      'Bengkok / retak / aus',
-      'Mekanisme penguncian aus / longgar',
-      'Bagian kancing hilang'
+      'Distorsi ( berubah bentuk ) atau aus',
+      'Keretakan atau memipih',
+      'Korosi / keropos',
+      'Bengkok',
+      'Open Rollers'
     ]
   },
   {
@@ -78,18 +86,21 @@ export const CHECKLIST_SECTIONS = [
     komponen: 'SEWING\n(Jahitan)',
     image: defaultHarnessImages[5],
     items: [
-      'Jahitan putus / robek / terlepas',
-      'Benang lapuk / aus'
+      'Putus atau sobek',
+      'Benang melapuk karena panas, karat, jamur',
+      'Perbaikan sendiri / tanpa lisensi'
     ]
   },
   {
     id: 6,
-    komponen: 'ROPE\n(Tali)',
+    komponen: 'ROPE (Tali)',
     image: defaultHarnessImages[6],
     items: [
-      'Serat putus / terkikis',
-      'Diameter tali mengecil / gepeng',
-      'Kaku karena zat kimia / panas'
+      'Putus',
+      'Tegangan yang berlebih',
+      'Pelapukan karena zat kimia',
+      'Pelapukan karena panas, karat, sinar matahari',
+      'Kerusakan atau retak pada thimbles'
     ]
   },
   {
@@ -97,14 +108,13 @@ export const CHECKLIST_SECTIONS = [
     komponen: 'ENERGY ABSORBER\n(Peredam Kejut)',
     image: defaultHarnessImages[7],
     items: [
-      'Telah terbuka / pernah menahan jatuh',
-      'Sobek / basah / lapuk',
-      'Cover pelindung hilang / rusak'
+      'Peredam kejut belum mengalami peregangan',
+      'Perbaikan tanpa lisensi'
     ]
   },
   {
     id: 8,
-    komponen: 'BLOOD SUSPENSION TRAUMA',
+    komponen: 'BLOOD SUSPENSION\nTRAUMA',
     image: defaultHarnessImages[8],
     isBlue: true,
     items: [
@@ -136,6 +146,7 @@ export default function HarnessForm({ onBack, currentUser, overrideRigNo = null,
   const [meta, setMeta] = useState({
     rigNo: overrideRigNo || (isKaryawan && assignedRig ? assignedRig : ''),
     tanggal: new Date().toISOString().split('T')[0],
+    lastInspectionDate: '',
     jenisAlat: 'Full Body Harnesses',
     derrickmanName: '',
     toolPusherName: '',
@@ -196,7 +207,9 @@ export default function HarnessForm({ onBack, currentUser, overrideRigNo = null,
     message,
     validateBeforeSubmit,
     handleFinalSubmit,
-    handleReviewReport,
+    handleAdminStartEdit,
+    handleAdminCancelEdit,
+    handleAdminSaveEdit,
     buildExportPayload,
     initialData,
     initialLoaded
@@ -374,13 +387,15 @@ export default function HarnessForm({ onBack, currentUser, overrideRigNo = null,
   };
 
   const handleSignatureChange = (roleKey, sigData) => {
-    if (isLocked && !isAdmin) return;
+    if (isLocked) return;
     setMeta(prev => {
       const currentSignatures = prev.signatures || {};
       const currentSigForRole = currentSignatures[roleKey] || {};
       
       return {
         ...prev,
+        ...(roleKey === 'hfo' && sigData.name ? { wsrName: sigData.name, hfoName: sigData.name } : {}),
+        ...(roleKey === 'derickman' && sigData.name ? { derrickmanName: sigData.name } : {}),
         signatures: {
           ...currentSignatures,
           [roleKey]: {
@@ -402,7 +417,7 @@ export default function HarnessForm({ onBack, currentUser, overrideRigNo = null,
     <div className="form-sheet rounded-xl border border-slate-300 shadow-md p-4 sm:p-6 max-w-[1400px] mx-auto text-xs font-sans bg-white">
       {/* Header Bar Kontrol & Auto-Save / Export */}
       <FormActionHeader
-        title="Formulir Inspeksi Full Body Harness & Lanyard"
+        title="Full Body Harness Inspection"
         docNo="BMSD/17/FO/HSE/08/26"
         status={status}
         saveState={saveState}
@@ -414,7 +429,9 @@ export default function HarnessForm({ onBack, currentUser, overrideRigNo = null,
         onExportExcel={handleExportHarnessExcel}
         statusLaporan={statusLaporan}
         catatanAdmin={catatanAdmin}
-        onReviewReport={handleReviewReport}
+        onStartAdminEdit={handleAdminStartEdit}
+        onCancelAdminEdit={handleAdminCancelEdit}
+        onSaveAdminEdit={handleAdminSaveEdit}
         submitting={submitting}
       />
 
@@ -431,6 +448,7 @@ export default function HarnessForm({ onBack, currentUser, overrideRigNo = null,
       )}
 
       <form onSubmit={handleSubmit} className="space-y-4">
+        <div className={`space-y-4 ${isLocked ? 'pointer-events-none select-text' : ''}`}>
         {/* KOP FORMULIR FISIK (STANDAR ENTERPRISE PT BESMINDO) */}
         <div className="border border-slate-300 rounded-xl overflow-hidden shadow-xs text-slate-900 bg-white">
           <div className="grid grid-cols-12 divide-x divide-y sm:divide-y-0 divide-slate-300 items-center">
@@ -447,16 +465,13 @@ export default function HarnessForm({ onBack, currentUser, overrideRigNo = null,
               />
             </div>
 
-            {/* Title Section */}
-            <div className="col-span-12 sm:col-span-6 p-3 text-center flex flex-col justify-center bg-slate-50/80">
-              <h1 className="font-extrabold text-sm sm:text-base text-slate-900 uppercase tracking-wide">
-                PT. BESMINDO MATERI SEWATAMA
+            {/* Title Section (2 Baris: Judul Resmi Huruf Kapital & Subjudul Bahasa Indonesia) */}
+            <div className="col-span-12 sm:col-span-6 p-3 text-center flex flex-col items-center justify-center bg-slate-50/80">
+              <h1 className="font-black text-sm sm:text-base text-slate-900 uppercase tracking-wide">
+                FULL BODY HARNESS INSPECTION
               </h1>
-              <p className="font-bold text-xs text-blue-700 uppercase mt-0.5">
-                INSPEKSI/V&V FULL BODY HARNESS & LANYARD
-              </p>
-              <p className="font-semibold text-xs text-slate-600 italic">
-                SAFETY HARNESS & LANYARD MONTHLY INSPECTION FORM
+              <p className="font-semibold text-xs text-slate-600 italic mt-0.5">
+                Lembar Pemeriksaan Alat Bekerja di Ketinggian
               </p>
             </div>
 
@@ -468,17 +483,17 @@ export default function HarnessForm({ onBack, currentUser, overrideRigNo = null,
               </div>
               <div className="flex justify-between p-2">
                 <span className="text-slate-500">No. Revisi</span>
-                <span className="font-mono font-bold text-slate-800">: 01</span>
+                <span className="font-mono font-bold text-slate-800">: 06</span>
               </div>
               <div className="flex justify-between p-2">
                 <span className="text-slate-500">Tanggal Efektif</span>
-                <span className="font-mono font-bold text-slate-800">: 15 Agustus 2026</span>
+                <span className="font-mono font-bold text-slate-800">: 7 Agustus 2026</span>
               </div>
             </div>
           </div>
 
-          {/* Sub Header (Rig, Tanggal, Derrickman, Toolpusher) */}
-          <div className="border-t border-slate-300 p-3.5 bg-slate-50/70 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 text-xs">
+          {/* Sub Header (Rig, Tanggal Pemeriksaan, Last Inspection Date) */}
+          <div className="border-t border-slate-300 p-3.5 bg-slate-50/70 grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
             <div>
               <label className="block text-[11px] font-bold text-slate-700 mb-1">Rig No</label>
               <input
@@ -501,63 +516,24 @@ export default function HarnessForm({ onBack, currentUser, overrideRigNo = null,
                 name="tanggal"
                 value={meta.tanggal}
                 onChange={handleMetaChange}
-                disabled={isLocked}
+                readOnly={isLocked}
                 className="w-full border border-slate-300 bg-white text-slate-900 rounded-lg px-2.5 py-1.5 text-xs font-semibold focus:ring-2 focus:ring-blue-500 transition-colors"
                 required
               />
             </div>
             <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">Derrickman</label>
+              <label className="block text-[11px] font-bold text-slate-700 mb-1">
+                Last Insp. Date <span className="text-rose-500 font-bold">*</span>
+              </label>
               <input
-                type="text"
-                name="derrickmanName"
-                value={meta.derrickmanName}
+                type="date"
+                name="lastInspectionDate"
+                data-last-inspection
+                value={meta.lastInspectionDate || ''}
                 onChange={handleMetaChange}
-                disabled={isLocked}
-                placeholder="Nama Derrickman"
+                readOnly={isLocked}
                 className="w-full border border-slate-300 bg-white text-slate-900 rounded-lg px-2.5 py-1.5 text-xs font-semibold focus:ring-2 focus:ring-blue-500 transition-colors"
                 required
-              />
-            </div>
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">Toolpusher</label>
-              <input
-                type="text"
-                name="toolPusherName"
-                value={meta.toolPusherName}
-                onChange={handleMetaChange}
-                disabled={isLocked}
-                placeholder="Nama Toolpusher"
-                className="w-full border border-slate-300 bg-white text-slate-900 rounded-lg px-2.5 py-1.5 text-xs font-semibold focus:ring-2 focus:ring-blue-500 transition-colors"
-                required
-              />
-            </div>
-          </div>
-
-          {/* Sub Header Tambahan: HFO & Catatan Rekomendasi */}
-          <div className="border-t border-slate-200 p-3 bg-slate-50/50 grid grid-cols-1 md:grid-cols-12 gap-3 text-xs">
-            <div className="md:col-span-4">
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">HFO (HES Field Officer)</label>
-              <input
-                type="text"
-                name="wsrName"
-                value={meta.wsrName}
-                onChange={handleMetaChange}
-                disabled={isLocked}
-                placeholder="Nama HES Field Officer..."
-                className="w-full border border-slate-300 bg-white text-slate-900 rounded-lg px-2.5 py-1.5 text-xs font-semibold focus:ring-2 focus:ring-blue-500 transition-colors"
-              />
-            </div>
-            <div className="md:col-span-8">
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">Catatan / Rekomendasi</label>
-              <input
-                type="text"
-                name="remark"
-                value={meta.remark}
-                onChange={handleMetaChange}
-                disabled={isLocked}
-                placeholder="Tuliskan catatan hasil inspeksi atau tindakan perbaikan jika ada..."
-                className="w-full border border-slate-300 bg-white text-slate-900 rounded-lg px-2.5 py-1.5 text-xs font-medium focus:ring-2 focus:ring-blue-500 transition-colors"
               />
             </div>
           </div>
@@ -594,8 +570,8 @@ export default function HarnessForm({ onBack, currentUser, overrideRigNo = null,
           )}
         </div>
 
-        {/* TABEL CHECKLIST INSPEKSI HARNESS (Clean Modern Table - Tanpa Scrollbar Horizontal) */}
-        <div className="rounded-xl border border-slate-300 shadow-xs bg-white overflow-hidden">
+        {/* TABEL CHECKLIST INSPEKSI HARNESS */}
+        <div className="rounded-xl border border-slate-300 shadow-xs bg-white overflow-x-auto pointer-events-auto table-scrollbar">
           <table className="w-full text-slate-700 border-collapse table-auto text-xs">
             <thead>
               {/* Header Baris 1: Kolom Utama & Kolom Unit */}
@@ -633,16 +609,16 @@ export default function HarnessForm({ onBack, currentUser, overrideRigNo = null,
                         placeholder="S/N Unit..."
                         value={unit.sn}
                         onChange={(e) => handleUnitMetaChange(uIdx, 'sn', e.target.value)}
-                        disabled={isLocked}
-                        className="w-full px-2 py-1 border border-slate-300 rounded bg-white text-slate-800 disabled:bg-slate-100 font-bold text-center text-xs focus:ring-1 focus:ring-blue-500"
+                        readOnly={isLocked}
+                        className="w-full px-2 py-1 border border-slate-300 rounded bg-white text-slate-800 font-bold text-center text-xs focus:ring-1 focus:ring-blue-500"
                       />
                       <input
                         type="text"
                         placeholder="Lokasi..."
                         value={unit.lokasi}
                         onChange={(e) => handleUnitMetaChange(uIdx, 'lokasi', e.target.value)}
-                        disabled={isLocked}
-                        className="w-full px-2 py-1 border border-slate-300 rounded bg-white text-slate-800 disabled:bg-slate-100 text-center text-xs focus:ring-1 focus:ring-blue-500"
+                        readOnly={isLocked}
+                        className="w-full px-2 py-1 border border-slate-300 rounded bg-white text-slate-800 text-center text-xs focus:ring-1 focus:ring-blue-500"
                       />
                     </div>
                   </th>
@@ -798,6 +774,41 @@ export default function HarnessForm({ onBack, currentUser, overrideRigNo = null,
           </table>
         </div>
 
+        {/* CATATAN / REKOMENDASI (Ditaruh di Bawah Tabel Sesuai Instruksi) */}
+        {(() => {
+          const hasDamaged = units.some(u => isHarnessUnitDamaged(u));
+          const isMissingRemark = hasDamaged && !meta.remark?.trim();
+          return (
+            <div className="border border-slate-300 rounded-xl p-3.5 bg-slate-50/70 shadow-xs">
+              <label className="block text-xs font-bold text-slate-800 uppercase tracking-wide mb-1.5">
+                Catatan / Rekomendasi {hasDamaged && <span className="text-red-600">*</span>}
+                <span className="font-normal normal-case text-slate-500 text-[11px] ml-1.5 italic">
+                  (Tuliskan catatan hasil inspeksi atau tindakan perbaikan jika ada)
+                </span>
+              </label>
+              <textarea
+                name="remark"
+                rows={3}
+                value={meta.remark}
+                onChange={handleMetaChange}
+                readOnly={isLocked}
+                placeholder={hasDamaged ? "Wajib tuliskan catatan temuan kerusakan / rekomendasi perbaikan..." : "Tuliskan catatan hasil inspeksi atau tindakan perbaikan jika ada..."}
+                className={`w-full rounded-lg p-2.5 text-xs font-medium transition-colors focus:outline-none bg-white ${
+                  isMissingRemark
+                    ? 'border-2 border-red-500 bg-red-50/50 text-red-900 placeholder-red-400 focus:ring-2 focus:ring-red-400'
+                    : 'border border-slate-300 text-slate-900 focus:ring-2 focus:ring-blue-500'
+                }`}
+              />
+              {isMissingRemark && (
+                <span className="text-[10px] font-bold text-red-600 block mt-1">
+                  * Wajib isi catatan / rekomendasi kerusakan karena terdapat temuan (✕)
+                </span>
+              )}
+            </div>
+          );
+        })()}
+        </div>
+
         {/* TANDA TANGAN DIGITAL DUA KOTAK (HFO & DERICKMAN) */}
         <DigitalSignatureSection
           signatures={meta.signatures || {}}
@@ -806,7 +817,7 @@ export default function HarnessForm({ onBack, currentUser, overrideRigNo = null,
           isAdmin={isAdmin}
           adminEditMode={adminEditMode}
           roles={HARNESS_SIGNATURE_ROLES}
-          instructionText="Wajib ditandatangani oleh HFO (HES Field Officer) dan Derickman."
+          instructionText="Wajib ditandatangani oleh Inspected by (HES Field Officer) dan Acknowledged by (Derickman)."
           defaultSignerNames={{
             hfo: meta.wsrName || meta.hfoName,
             wfo: meta.wsrName || meta.hfoName,
@@ -831,7 +842,6 @@ export default function HarnessForm({ onBack, currentUser, overrideRigNo = null,
           onExportPdf={handleExportHarnessPdf}
           onExportExcel={handleExportHarnessExcel}
           saveState={saveState}
-          onReviewReport={handleReviewReport}
           recordId={recordId}
         />
       </form>

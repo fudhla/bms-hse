@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+﻿import React, { useState, useEffect } from 'react';
 import { CheckCircle, AlertCircle, Flame, Layers, ShieldCheck } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useInspectionForm } from '../../hooks/useInspectionForm';
@@ -6,7 +6,7 @@ import { generateAparPDF, generateAparExcel } from '../../utils/exportUtils';
 import FormActionHeader from './FormActionHeader';
 import FormSubmitFooter from './FormSubmitFooter';
 import DigitalSignatureSection from './DigitalSignatureSection';
-import AdminApprovalPanel from './AdminApprovalPanel';
+import { isAparRowDamaged } from '../../utils/formValidationUtils';
 
 // ── 1. TEMPLATE DEFAULT BARIS APAR STANDAR (14 UNIT) ──────────────────────
 export const STANDAR_APAR_ITEMS = [
@@ -109,7 +109,9 @@ function AparTabPanel({
     message,
     validateBeforeSubmit,
     handleFinalSubmit,
-    handleReviewReport,
+    handleAdminStartEdit,
+    handleAdminCancelEdit,
+    handleAdminSaveEdit,
     buildExportPayload,
     initialData,
     initialLoaded
@@ -173,14 +175,14 @@ function AparTabPanel({
   };
 
   const handleItemChange = (index, field, value) => {
-    if (isLocked && !isAdmin) return;
+    if (isLocked) return;
     const updated = [...items];
     updated[index] = { ...updated[index], [field]: value };
     setItems(updated);
   };
 
   const handleSignatureChange = (roleKey, sigData) => {
-    if (isLocked && !isAdmin) return;
+    if (isLocked) return;
     setMeta(prev => {
       const newSignatures = { ...(prev.signatures || {}) };
       if (sigData) {
@@ -212,6 +214,7 @@ function AparTabPanel({
     <div className="form-sheet bg-white border border-slate-300 shadow-md rounded-2xl p-4 sm:p-6 text-xs font-sans">
       {/* Header Bar Kontrol & Auto-Save / Export */}
       <FormActionHeader
+        title="APAR Inspection"
         onBack={onBack}
         docNo="BMSD/ 13/ FO/ HSE/ 12/ 25"
         status={status}
@@ -223,7 +226,9 @@ function AparTabPanel({
         onExportExcel={handleExportAparExcel}
         statusLaporan={statusLaporan}
         catatanAdmin={catatanAdmin}
-        onReviewReport={handleReviewReport}
+        onStartAdminEdit={handleAdminStartEdit}
+        onCancelAdminEdit={handleAdminCancelEdit}
+        onSaveAdminEdit={handleAdminSaveEdit}
         submitting={submitting}
       />
 
@@ -240,131 +245,110 @@ function AparTabPanel({
       )}
 
       <form onSubmit={handleSubmit} className="space-y-6">
-        {/* KOP FORMULIR FISIK (Clean Paper Document Border & Surfaces) */}
-        <div className="border border-slate-300 rounded-xl overflow-hidden shadow-xs text-slate-900 bg-white">
-          <div className="grid grid-cols-12 divide-x divide-y sm:divide-y-0 divide-slate-300">
-            {/* Logo Section */}
-            <div className="col-span-12 sm:col-span-3 p-3 flex items-center justify-center bg-white">
-              <img 
-                src="/logo-baru.png" 
-                onError={(e) => {
-                  e.target.onerror = null;
-                  e.target.src = '/besmindo-logo.png';
-                }}
-                alt="PT. Besmindo Materi Sewatama" 
-                className="max-w-full max-h-14 sm:max-h-16 h-auto object-contain"
-              />
+        {/* CONTAINER FORMULIR (Non-interaktif jika isLocked, tanpa memudarkan warna/abu-abu) */}
+        <div className={`space-y-6 ${isLocked ? 'pointer-events-none select-text' : ''}`}>
+          {/* KOP FORMULIR FISIK (Clean Paper Document Border & Surfaces) */}
+          <div className="border border-slate-300 rounded-xl overflow-hidden shadow-xs text-slate-900 bg-white">
+            <div className="grid grid-cols-12 divide-x divide-y sm:divide-y-0 divide-slate-300">
+              {/* Logo Section */}
+              <div className="col-span-12 sm:col-span-3 p-3 flex items-center justify-center bg-white">
+                <img 
+                  src="/logo-baru.png" 
+                  onError={(e) => {
+                    e.target.onerror = null;
+                    e.target.src = '/besmindo-logo.png';
+                  }}
+                  alt="PT. Besmindo Materi Sewatama" 
+                  className="max-w-full max-h-14 sm:max-h-16 h-auto object-contain"
+                />
+              </div>
+
+              {/* Title Section (2 Baris: Judul Resmi Huruf Kapital & Subjudul Bahasa Indonesia) */}
+              <div className="col-span-12 sm:col-span-5 p-3 text-center flex flex-col items-center justify-center bg-slate-50/80">
+                <h1 className="font-black text-sm sm:text-base text-slate-900 uppercase tracking-wide">
+                  {docSubtitle?.toUpperCase() || (subType === 'hybrid' ? 'APAR INSPECTION (HYBRID)' : 'APAR INSPECTION (KONVENSIONAL)')}
+                </h1>
+                <p className="font-semibold text-xs text-slate-600 italic mt-0.5">
+                  {docIndo || (subType === 'hybrid' ? 'Lembar Pemeriksaan Bulanan Alat Pemadam Api Ringan (Hybrid)' : 'Lembar Pemeriksaan Bulanan Alat Pemadam Api Ringan (Konvensional)')}
+                </p>
+              </div>
+
+              {/* Meta Document Section */}
+              <div className="col-span-12 sm:col-span-4 text-[10px] font-semibold divide-y divide-slate-300 bg-white">
+                <div className="flex justify-between p-2">
+                  <span className="text-slate-500">No Formulir</span>
+                  <span className="font-mono font-bold text-slate-800">: BMSD/ 13/ FO/ HSE/ 12/ 25</span>
+                </div>
+                <div className="flex justify-between p-2">
+                  <span className="text-slate-500">No. Revisi</span>
+                  <span className="font-mono font-bold text-slate-800">: 06</span>
+                </div>
+                <div className="flex justify-between p-2">
+                  <span className="text-slate-500">Tanggal Efektif</span>
+                  <span className="font-mono font-bold text-slate-800">: 29 Desember 2025</span>
+                </div>
+              </div>
             </div>
 
-            {/* Title Section */}
-            <div className="col-span-12 sm:col-span-5 p-3 text-center flex flex-col justify-center bg-slate-50/80">
-              <h1 className="font-extrabold text-sm sm:text-base text-slate-900">PT. Besmindo Materi Sewatama</h1>
-              <p className="font-bold text-xs text-slate-800 mt-0.5">{docSubtitle}</p>
-              <p className="font-semibold text-xs text-slate-600 italic">{docIndo}</p>
-            </div>
-
-            {/* Meta Document Section */}
-            <div className="col-span-12 sm:col-span-4 text-[10px] font-semibold divide-y divide-slate-300 bg-white">
-              <div className="flex justify-between p-2">
-                <span className="text-slate-500">No Formulir</span>
-                <span className="font-mono font-bold text-slate-800">: BMSD/ 13/ FO/ HSE/ 12/ 25</span>
-              </div>
-              <div className="flex justify-between p-2">
-                <span className="text-slate-500">No. Revisi</span>
-                <span className="font-mono font-bold text-slate-800">: 06</span>
-              </div>
-              <div className="flex justify-between p-2">
-                <span className="text-slate-500">Tanggal Efektif</span>
-                <span className="font-mono font-bold text-slate-800">: 29 Desember 2025</span>
-              </div>
-            </div>
-          </div>
-
-          {/* METADATA INPUT FIELD SECTION (Informasi Rig & Pelaksana) */}
-          <div className="border-t border-slate-300 grid grid-cols-1 md:grid-cols-12 divide-y md:divide-y-0 md:divide-x divide-slate-300 bg-slate-50/70">
-            {/* Field Tanggal & Rig */}
-            <div className="md:col-span-7 p-3.5 space-y-2.5">
-              <div className="grid grid-cols-12 items-center gap-1">
-                <label className="col-span-5 font-bold text-slate-700 text-[11px]">Inspection date / tanggal pemeriksaan</label>
-                <span className="col-span-1 text-center font-bold text-slate-400">:</span>
+            {/* METADATA INPUT FIELD SECTION (Sesuai Format Formulir Fisik APAR: 3 Baris Vertikal dengan Titik Dua & Garis Bawah) */}
+            <div className="border-t border-slate-300 p-4 sm:p-5 bg-white space-y-2.5 text-xs">
+              {/* Baris 1: Inspection date / tanggal pemeriksaan */}
+              <div className="flex items-center space-x-2 max-w-2xl">
+                <label className="w-[280px] sm:w-[320px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
+                  Inspection date / tanggal pemeriksaan
+                </label>
+                <span className="font-normal text-slate-700 flex-shrink-0">:</span>
                 <input
                   type="date"
                   name="inspectionDate"
                   value={meta.inspectionDate}
                   onChange={handleMetaChange}
-                  className="col-span-6 border border-slate-300 bg-white text-slate-900 rounded-lg px-2.5 py-1.5 text-xs focus:ring-2 focus:ring-blue-500 transition-colors"
+                  readOnly={isLocked}
+                  className="flex-1 bg-transparent border-b border-slate-800 rounded-none px-1 py-0.5 text-xs font-semibold text-slate-900 focus:outline-none focus:border-blue-600 transition-colors"
                   required
                 />
               </div>
-              <div className="grid grid-cols-12 items-center gap-1">
-                <label className="col-span-5 font-bold text-slate-700 text-[11px]">Last Inspection Date / Tgl Terakhir</label>
-                <span className="col-span-1 text-center font-bold text-slate-400">:</span>
+
+              {/* Baris 2: Last Inspection Date / Tgl Pemeriksaan Terakhir */}
+              <div className="flex items-center space-x-2 max-w-2xl">
+                <label className="w-[280px] sm:w-[320px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
+                  Last Inspection Date / Tgl Pemeriksaan Terakhir <span className="text-rose-500 font-bold">*</span>
+                </label>
+                <span className="font-normal text-slate-700 flex-shrink-0">:</span>
                 <input
                   type="date"
                   name="lastInspectionDate"
+                  data-last-inspection
                   value={meta.lastInspectionDate}
                   onChange={handleMetaChange}
-                  className="col-span-6 border border-slate-300 bg-white text-slate-900 rounded-lg px-2.5 py-1.5 text-xs focus:ring-2 focus:ring-blue-500 transition-colors"
+                  readOnly={isLocked}
+                  className="flex-1 bg-transparent border-b border-slate-800 rounded-none px-1 py-0.5 text-xs font-semibold text-slate-900 focus:outline-none focus:border-blue-600 transition-colors"
+                  required
                 />
               </div>
-              <div className="grid grid-cols-12 items-center gap-1">
-                <label className="col-span-5 font-bold text-slate-700 text-[11px]">Rig No</label>
-                <span className="col-span-1 text-center font-bold text-slate-400">:</span>
+
+              {/* Baris 3: Rig No */}
+              <div className="flex items-center space-x-2 max-w-2xl">
+                <label className="w-[280px] sm:w-[320px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
+                  Rig No
+                </label>
+                <span className="font-normal text-slate-700 flex-shrink-0">:</span>
                 <input
                   type="text"
                   name="rigNo"
                   value={meta.rigNo}
                   onChange={handleMetaChange}
-                  readOnly={isKaryawan}
-                  placeholder="Contoh: BMS 10"
-                  className={`col-span-6 border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold text-blue-700 bg-white focus:ring-2 focus:ring-blue-500 transition-colors ${
-                    isKaryawan ? 'bg-slate-100 cursor-not-allowed opacity-90' : ''
-                  }`}
+                  readOnly={isLocked || isKaryawan}
+                  placeholder="Contoh: BMS 01"
+                  className="flex-1 bg-transparent border-b border-slate-800 rounded-none px-1 py-0.5 text-xs font-bold text-slate-900 focus:outline-none focus:border-blue-600 transition-colors"
                   required
                 />
-              </div>
-            </div>
-
-            {/* Field Diperiksa & Diketahui */}
-            <div className="md:col-span-5 grid grid-cols-2 divide-x divide-slate-300 text-center">
-              <div className="p-3 flex flex-col justify-between bg-white/40">
-                <span className="font-bold text-[11px] text-slate-700">Inspected by / Diperiksa oleh</span>
-                <input
-                  type="text"
-                  name="inspectedBy"
-                  value={meta.inspectedBy || meta.hfoName || ''}
-                  onChange={handleMetaChange}
-                  readOnly={isLocked}
-                  placeholder="Nama HES Field Officer"
-                  className={`bg-white border border-slate-300 rounded-lg text-center py-1.5 px-2 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-colors ${
-                    isLocked ? 'bg-slate-100 cursor-not-allowed opacity-90' : ''
-                  }`}
-                  required
-                />
-                <span className="font-bold text-[10px] text-slate-500 mt-1">HES Field Officer</span>
-              </div>
-              <div className="p-3 flex flex-col justify-between bg-white/40">
-                <span className="font-bold text-[11px] text-slate-700">Acknowledged by / Diketahui Oleh</span>
-                <input
-                  type="text"
-                  name="acknowledgedBy"
-                  value={meta.acknowledgedBy || meta.toolPusherName || ''}
-                  onChange={handleMetaChange}
-                  readOnly={isLocked}
-                  placeholder="Nama Tool Pusher"
-                  className={`bg-white border border-slate-300 rounded-lg text-center py-1.5 px-2 text-xs font-semibold text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500 transition-colors ${
-                    isLocked ? 'bg-slate-100 cursor-not-allowed opacity-90' : ''
-                  }`}
-                  required
-                />
-                <span className="font-bold text-[10px] text-slate-500 mt-1">Tool Pusher</span>
               </div>
             </div>
           </div>
-        </div>
 
         {/* TABEL CHECKLIST INSPEKSI FISIK (Clean Paper Document Table) */}
-        <div className="overflow-x-auto border border-slate-300 rounded-xl shadow-xs bg-white">
+        <div className="overflow-x-auto border border-slate-300 rounded-xl shadow-xs bg-white pointer-events-auto table-scrollbar">
           <table className="w-full border-collapse text-[10px] text-slate-900">
             <thead>
               {/* BARIS 1: Header Utama */}
@@ -441,6 +425,7 @@ function AparTabPanel({
                         value={item.type}
                         onChange={(e) => handleItemChange(idx, 'type', e.target.value)}
                         placeholder="Type APAR"
+                        readOnly={isLocked}
                         className="w-full font-bold text-slate-900 bg-transparent border-b border-dashed border-slate-300 focus:border-blue-500 focus:outline-none text-[10px]"
                       />
                       <div className="flex items-center space-x-1">
@@ -450,6 +435,7 @@ function AparTabPanel({
                           value={item.sn}
                           onChange={(e) => handleItemChange(idx, 'sn', e.target.value)}
                           placeholder="No. Seri"
+                          readOnly={isLocked}
                           className="w-full text-slate-800 bg-transparent border-b border-dashed border-slate-300 focus:border-blue-500 focus:outline-none text-[10px]"
                         />
                       </div>
@@ -462,6 +448,7 @@ function AparTabPanel({
                         value={item.tahun}
                         onChange={(e) => handleItemChange(idx, 'tahun', e.target.value)}
                         placeholder="2025"
+                        readOnly={isLocked}
                         className="w-full text-center text-slate-800 bg-transparent border-b border-dashed border-slate-300 focus:border-blue-500 focus:outline-none"
                       />
                     </td>
@@ -473,6 +460,7 @@ function AparTabPanel({
                         value={item.penempatan}
                         onChange={(e) => handleItemChange(idx, 'penempatan', e.target.value)}
                         placeholder="Lokasi"
+                        readOnly={isLocked}
                         className="w-full text-left font-semibold text-slate-800 bg-transparent border-b border-dashed border-slate-300 focus:border-blue-500 focus:outline-none"
                       />
                     </td>
@@ -485,9 +473,12 @@ function AparTabPanel({
                             type="radio"
                             name={`cond_${subType}_${fieldKey}_${idx}`}
                             checked={item[fieldKey] === 'Good'}
-                            onChange={() => handleItemChange(idx, fieldKey, 'Good')}
+                            onChange={isLocked ? undefined : () => handleItemChange(idx, fieldKey, 'Good')}
+                            readOnly={isLocked}
                             title="✓ (Good / Ceklis)"
-                            className="w-3.5 h-3.5 text-emerald-600 accent-emerald-600 focus:ring-0 cursor-pointer"
+                            className={`w-3.5 h-3.5 text-emerald-600 accent-emerald-600 focus:ring-0 ${
+                              isLocked ? 'pointer-events-none cursor-default' : 'cursor-pointer'
+                            }`}
                           />
                         </td>
                         <td className="border-r border-slate-200 p-0.5">
@@ -495,9 +486,12 @@ function AparTabPanel({
                             type="radio"
                             name={`cond_${subType}_${fieldKey}_${idx}`}
                             checked={item[fieldKey] === 'Bad'}
-                            onChange={() => handleItemChange(idx, fieldKey, 'Bad')}
+                            onChange={isLocked ? undefined : () => handleItemChange(idx, fieldKey, 'Bad')}
+                            readOnly={isLocked}
                             title="✗ (Bad / Silang)"
-                            className="w-3.5 h-3.5 text-rose-600 accent-rose-600 focus:ring-0 cursor-pointer"
+                            className={`w-3.5 h-3.5 text-rose-600 accent-rose-600 focus:ring-0 ${
+                              isLocked ? 'pointer-events-none cursor-default' : 'cursor-pointer'
+                            }`}
                           />
                         </td>
                       </React.Fragment>
@@ -515,9 +509,12 @@ function AparTabPanel({
                             type="radio"
                             name={`cond_${subType}_pressure_${idx}`}
                             checked={item.pressure === 'Good'}
-                            onChange={() => handleItemChange(idx, 'pressure', 'Good')}
+                            onChange={isLocked ? undefined : () => handleItemChange(idx, 'pressure', 'Good')}
+                            readOnly={isLocked}
                             title="✓ (Good / Ceklis)"
-                            className="w-3.5 h-3.5 text-emerald-600 accent-emerald-600 focus:ring-0 cursor-pointer"
+                            className={`w-3.5 h-3.5 text-emerald-600 accent-emerald-600 focus:ring-0 ${
+                              isLocked ? 'pointer-events-none cursor-default' : 'cursor-pointer'
+                            }`}
                           />
                         </td>
                         <td className="border-r border-slate-200 p-0.5">
@@ -525,9 +522,12 @@ function AparTabPanel({
                             type="radio"
                             name={`cond_${subType}_pressure_${idx}`}
                             checked={item.pressure === 'Bad'}
-                            onChange={() => handleItemChange(idx, 'pressure', 'Bad')}
+                            onChange={isLocked ? undefined : () => handleItemChange(idx, 'pressure', 'Bad')}
+                            readOnly={isLocked}
                             title="✗ (Bad / Silang)"
-                            className="w-3.5 h-3.5 text-rose-600 accent-rose-600 focus:ring-0 cursor-pointer"
+                            className={`w-3.5 h-3.5 text-rose-600 accent-rose-600 focus:ring-0 ${
+                              isLocked ? 'pointer-events-none cursor-default' : 'cursor-pointer'
+                            }`}
                           />
                         </td>
                       </>
@@ -539,9 +539,12 @@ function AparTabPanel({
                         type="radio"
                         name={`cond_${subType}_tabung_${idx}`}
                         checked={item.tabung === 'Good'}
-                        onChange={() => handleItemChange(idx, 'tabung', 'Good')}
+                        onChange={isLocked ? undefined : () => handleItemChange(idx, 'tabung', 'Good')}
+                        readOnly={isLocked}
                         title="✓ (Good / Ceklis)"
-                        className="w-3.5 h-3.5 text-emerald-600 accent-emerald-600 focus:ring-0 cursor-pointer"
+                        className={`w-3.5 h-3.5 text-emerald-600 accent-emerald-600 focus:ring-0 ${
+                          isLocked ? 'pointer-events-none cursor-default' : 'cursor-pointer'
+                        }`}
                       />
                     </td>
                     <td className="border-r border-slate-200 p-0.5">
@@ -549,9 +552,12 @@ function AparTabPanel({
                         type="radio"
                         name={`cond_${subType}_tabung_${idx}`}
                         checked={item.tabung === 'Bad'}
-                        onChange={() => handleItemChange(idx, 'tabung', 'Bad')}
+                        onChange={isLocked ? undefined : () => handleItemChange(idx, 'tabung', 'Bad')}
+                        readOnly={isLocked}
                         title="✗ (Bad / Silang)"
-                        className="w-3.5 h-3.5 text-rose-600 accent-rose-600 focus:ring-0 cursor-pointer"
+                        className={`w-3.5 h-3.5 text-rose-600 accent-rose-600 focus:ring-0 ${
+                          isLocked ? 'pointer-events-none cursor-default' : 'cursor-pointer'
+                        }`}
                       />
                     </td>
 
@@ -564,6 +570,7 @@ function AparTabPanel({
                             value={item.berat}
                             onChange={(e) => handleItemChange(idx, 'berat', e.target.value)}
                             placeholder="21"
+                            readOnly={isLocked}
                             className="w-8 text-center font-bold text-slate-800 bg-transparent border-b border-slate-400 focus:outline-none"
                           />
                           <span className="text-[8px] font-bold text-slate-500 leading-tight">Kg <br />(Min 21Kg)</span>
@@ -575,19 +582,38 @@ function AparTabPanel({
 
                     {/* REMARKS */}
                     <td className="p-1">
-                      <input
-                        type="text"
-                        value={item.remarks}
-                        onChange={(e) => handleItemChange(idx, 'remarks', e.target.value)}
-                        placeholder="Keterangan..."
-                        className="w-full text-slate-800 bg-transparent border-b border-dashed border-slate-300 focus:border-blue-500 focus:outline-none text-[10px]"
-                      />
+                      {(() => {
+                        const isDamaged = isAparRowDamaged(item);
+                        const isMissingRemark = isDamaged && !item.remarks?.trim();
+                        return (
+                          <div>
+                            <input
+                              type="text"
+                              value={item.remarks}
+                              onChange={(e) => handleItemChange(idx, 'remarks', e.target.value)}
+                              placeholder={isDamaged ? "Wajib isi catatan kerusakan..." : "Keterangan..."}
+                              readOnly={isLocked}
+                              className={`w-full text-slate-800 bg-transparent border-b text-[10px] focus:outline-none transition-colors ${
+                                isMissingRemark
+                                  ? 'border-red-500 bg-red-50/50 text-red-900 placeholder-red-400 font-medium'
+                                  : 'border-dashed border-slate-300 focus:border-blue-500'
+                              }`}
+                            />
+                            {isMissingRemark && (
+                              <span className="text-[8px] font-bold text-red-600 block mt-0.5 leading-tight">
+                                * Wajib isi catatan kerusakan
+                              </span>
+                            )}
+                          </div>
+                        );
+                      })()}
                     </td>
                   </tr>
                 );
               })}
             </tbody>
           </table>
+        </div>
         </div>
 
         {/* Tanda Tangan Digital 2 Pihak (HFO & TOOLPUSHER) */}
@@ -621,7 +647,6 @@ function AparTabPanel({
           onExportPdf={handleExportAparPdf}
           onExportExcel={handleExportAparExcel}
           saveState={saveState}
-          onReviewReport={handleReviewReport}
           recordId={recordId}
         />
       </form>
@@ -646,7 +671,7 @@ export default function AparForm(props) {
               Formulir Inspeksi APAR Bulanan
             </h2>
             <p className="text-[11px] text-slate-500">
-              Pilih tab di bawah untuk mengisi formulir APAR Standar (14 Unit) atau APAR Hybrid (23 Unit) secara terpisah.
+              Pilih tab di bawah untuk mengisi formulir APAR Konvensional (14 Unit) atau APAR Hybrid (23 Unit) secara terpisah.
             </p>
           </div>
         </div>
@@ -663,7 +688,7 @@ export default function AparForm(props) {
             }`}
           >
             <ShieldCheck className="w-4 h-4" />
-            <span>APAR Standar</span>
+            <span>APAR Konvensional</span>
             <span className={`text-[10px] px-2 py-0.5 rounded-full font-mono font-bold ${
               activeTab === 'standar'
                 ? 'bg-white/20 text-white'
@@ -695,13 +720,13 @@ export default function AparForm(props) {
         </div>
       </div>
 
-      {/* Konten Form Tab 1: APAR Standar */}
+      {/* Konten Form Tab 1: APAR Konvensional */}
       <div className={activeTab === 'standar' ? 'block' : 'hidden'}>
         <AparTabPanel
           subType="standar"
-          label="APAR Standar"
-          docSubtitle="Portable Fire Extinguisher Monthly Inspection Form (Standar)"
-          docIndo="Lembar Pemeriksaan Bulanan Alat Pemadam Api Ringan (Standar)"
+          label="APAR Konvensional"
+          docSubtitle="APAR Inspection (Konvensional)"
+          docIndo="Lembar Pemeriksaan Bulanan Alat Pemadam Api Ringan (Konvensional)"
           defaultItems={STANDAR_APAR_ITEMS}
           {...props}
         />
@@ -712,7 +737,7 @@ export default function AparForm(props) {
         <AparTabPanel
           subType="hybrid"
           label="APAR Hybrid"
-          docSubtitle="Portable Fire Extinguisher Monthly Inspection Form (Hybrid)"
+          docSubtitle="APAR Inspection (Hybrid)"
           docIndo="Lembar Pemeriksaan Bulanan Alat Pemadam Api Ringan (Hybrid)"
           defaultItems={HYBRID_APAR_ITEMS}
           {...props}

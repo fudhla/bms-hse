@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+﻿import React, { useState, useEffect } from 'react';
 import { ArrowLeft, Save, CheckCircle, AlertCircle, RefreshCw } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useInspectionForm } from '../../hooks/useInspectionForm';
@@ -6,7 +6,7 @@ import { generateFirstAidPDF, generateFirstAidExcel } from '../../utils/exportUt
 import FormActionHeader from './FormActionHeader';
 import FormSubmitFooter from './FormSubmitFooter';
 import DigitalSignatureSection from './DigitalSignatureSection';
-import AdminApprovalPanel from './AdminApprovalPanel';
+import { isStatusDamaged } from '../../utils/formValidationUtils';
 
 // Daftar 21 Item Standar Kotak P3K
 const INITIAL_ITEMS = [
@@ -42,6 +42,7 @@ export default function FirstAidForm({ onBack, currentUser, overrideRigNo = null
   // Metadata Utama
   const [meta, setMeta] = useState({
     inspectionDate: new Date().toISOString().split('T')[0],
+    lastInspectionDate: '',
     lastInspection: '',
     rigNoDept: overrideRigNo || (isKaryawan && assignedRig ? assignedRig : ''),
     inspectedByName: '',
@@ -74,7 +75,9 @@ export default function FirstAidForm({ onBack, currentUser, overrideRigNo = null
     message,
     validateBeforeSubmit,
     handleFinalSubmit,
-    handleReviewReport,
+    handleAdminStartEdit,
+    handleAdminCancelEdit,
+    handleAdminSaveEdit,
     buildExportPayload
   } = useInspectionForm({
     formId: 'firstaid',
@@ -131,7 +134,7 @@ export default function FirstAidForm({ onBack, currentUser, overrideRigNo = null
   };
 
   const handleSignatureChange = (roleKey, sigData) => {
-    if (isLocked && !isAdmin) return;
+    if (isLocked) return;
     setMeta(prev => {
       const newSignatures = { ...(prev.signatures || {}) };
       if (sigData) {
@@ -164,6 +167,7 @@ export default function FirstAidForm({ onBack, currentUser, overrideRigNo = null
     <div className="form-sheet rounded-xl border border-slate-300 shadow-md p-4 sm:p-6 max-w-[1200px] mx-auto text-xs font-sans">
       {/* Header Bar Kontrol & Auto-Save / Export */}
       <FormActionHeader
+        title="First Aid Box Inspection"
         onBack={onBack}
         docNo="BMSD/46/FO/HSE/04/25"
         status={status}
@@ -175,7 +179,9 @@ export default function FirstAidForm({ onBack, currentUser, overrideRigNo = null
         onExportExcel={handleExportFirstAidExcel}
         statusLaporan={statusLaporan}
         catatanAdmin={catatanAdmin}
-        onReviewReport={handleReviewReport}
+        onStartAdminEdit={handleAdminStartEdit}
+        onCancelAdminEdit={handleAdminCancelEdit}
+        onSaveAdminEdit={handleAdminSaveEdit}
         submitting={submitting}
       />
 
@@ -188,6 +194,7 @@ export default function FirstAidForm({ onBack, currentUser, overrideRigNo = null
       )}
 
       <form onSubmit={handleSubmit} className="space-y-6">
+        <div className={`space-y-6 ${isLocked ? 'pointer-events-none select-text' : ''}`}>
         {/* KOP FORMULIR FISIK */}
         <div className="border-2 border-slate-800 text-slate-900">
           <div className="grid grid-cols-12 divide-x-2 divide-y-2 sm:divide-y-0 divide-slate-800 items-center">
@@ -200,15 +207,12 @@ export default function FirstAidForm({ onBack, currentUser, overrideRigNo = null
               />
             </div>
 
-            {/* Title Section */}
-            <div className="col-span-12 sm:col-span-6 p-2 text-center flex flex-col justify-center bg-slate-50">
-              <h1 className="font-extrabold text-sm sm:text-base text-slate-900 uppercase">
-                PT. Besmindo Materi Sewatama
+            {/* Title Section (2 Baris: Judul Resmi Huruf Kapital & Subjudul Bahasa Indonesia) */}
+            <div className="col-span-12 sm:col-span-6 p-2 text-center flex flex-col items-center justify-center bg-slate-50">
+              <h1 className="font-black text-sm sm:text-base text-slate-900 uppercase tracking-wide">
+                FIRST AID BOX INSPECTION
               </h1>
-              <p className="font-bold text-xs text-slate-800">
-                First Aid Kits <span className="text-blue-700">Monthly</span> Inspection Form
-              </p>
-              <p className="font-semibold text-[11px] text-slate-600 italic">
+              <p className="font-semibold text-xs text-slate-600 italic mt-0.5">
                 Lembar Pemeriksaan Kelengkapan P3K
               </p>
             </div>
@@ -231,42 +235,60 @@ export default function FirstAidForm({ onBack, currentUser, overrideRigNo = null
           </div>
 
           {/* Sub Header (Date of Inspection, Last Inspection, Rig No / Dept.) */}
-          <div className="border-t-2 border-slate-800 p-3 bg-slate-50 space-y-2 text-xs font-bold">
-            <div className="flex items-center space-x-2 max-w-md">
-              <label className="w-48 text-[11px]">Date of Inspection / Tgl Pemeriksaan</label>
-              <span>:</span>
+          <div className="border-t-2 border-slate-800 p-4 sm:p-5 bg-white space-y-2.5 text-xs">
+            {/* Baris 1: Date of Inspection / Tgl Pemeriksaan */}
+            <div className="flex items-center space-x-2 max-w-2xl">
+              <label className="w-[280px] sm:w-[320px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
+                Date of Inspection / Tgl Pemeriksaan
+              </label>
+              <span className="font-normal text-slate-700 flex-shrink-0">:</span>
               <input
                 type="date"
                 name="inspectionDate"
                 value={meta.inspectionDate}
                 onChange={handleMetaChange}
-                className="w-full border-b border-slate-400 bg-transparent px-1 py-0.5 font-bold focus:outline-none"
+                readOnly={isLocked}
+                className="flex-1 bg-transparent border-b border-slate-800 rounded-none px-1 py-0.5 text-xs font-semibold text-slate-900 focus:outline-none focus:border-blue-600 transition-colors"
                 required
               />
             </div>
-            <div className="flex items-center space-x-2 max-w-md">
-              <label className="w-48 text-[11px]">Last Inspection / Pemeriksaan Terakhir</label>
-              <span>:</span>
+
+            {/* Baris 2: Last Inspection Date / Tgl Pemeriksaan Terakhir */}
+            <div className="flex items-center space-x-2 max-w-2xl">
+              <label className="w-[280px] sm:w-[320px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
+                Last Inspection Date / Tgl Pemeriksaan Terakhir <span className="text-rose-500 font-bold">*</span>
+              </label>
+              <span className="font-normal text-slate-700 flex-shrink-0">:</span>
               <input
                 type="date"
-                name="lastInspection"
-                value={meta.lastInspection}
-                onChange={handleMetaChange}
-                className="w-full border-b border-slate-400 bg-transparent px-1 py-0.5 focus:outline-none"
+                name="lastInspectionDate"
+                data-last-inspection
+                value={meta.lastInspectionDate || meta.lastInspection || ''}
+                onChange={(e) => {
+                  handleMetaChange(e);
+                  setMeta(prev => ({ ...prev, lastInspection: e.target.value, lastInspectionDate: e.target.value }));
+                }}
+                readOnly={isLocked}
+                className="flex-1 bg-transparent border-b border-slate-800 rounded-none px-1 py-0.5 text-xs font-semibold text-slate-900 focus:outline-none focus:border-blue-600 transition-colors"
+                required
               />
             </div>
-            <div className="flex items-center space-x-2 max-w-md">
-              <label className="w-48 text-[11px]">Rig No / Dept.</label>
-              <span>:</span>
+
+            {/* Baris 3: Rig No / Dept. */}
+            <div className="flex items-center space-x-2 max-w-2xl">
+              <label className="w-[280px] sm:w-[320px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
+                Rig No / Dept.
+              </label>
+              <span className="font-normal text-slate-700 flex-shrink-0">:</span>
               <input
                 type="text"
                 name="rigNoDept"
                 value={meta.rigNoDept}
                 onChange={handleMetaChange}
-                readOnly={isKaryawan}
-                placeholder="Nomor Rig / Departemen"
-                className={`w-full border-b border-slate-400 bg-transparent px-1 py-0.5 font-bold text-blue-900 focus:outline-none ${
-                  isKaryawan ? 'bg-slate-100 cursor-not-allowed text-slate-700' : ''
+                readOnly={isLocked || isKaryawan}
+                placeholder="Contoh: BMS 01"
+                className={`flex-1 bg-transparent border-b border-slate-800 rounded-none px-1 py-0.5 text-xs font-bold text-slate-900 focus:outline-none focus:border-blue-600 transition-colors ${
+                  isKaryawan ? 'cursor-not-allowed opacity-90' : ''
                 }`}
                 required
               />
@@ -275,7 +297,7 @@ export default function FirstAidForm({ onBack, currentUser, overrideRigNo = null
         </div>
 
         {/* TABEL PEMERIKSAAN P3K */}
-        <div className="overflow-x-auto border-2 border-slate-800">
+        <div className="overflow-x-auto border-2 border-slate-800 pointer-events-auto table-scrollbar">
           <table className="w-full border-collapse text-[11px] text-slate-900 min-w-[800px]">
             <thead>
               <tr className="bg-slate-300 font-bold text-center border-b-2 border-slate-800">
@@ -340,13 +362,30 @@ export default function FirstAidForm({ onBack, currentUser, overrideRigNo = null
 
                   {/* Temuan */}
                   <td className="p-1">
-                    <input
-                      type="text"
-                      value={row.temuan}
-                      onChange={(e) => handleItemChange(index, 'temuan', e.target.value)}
-                      placeholder="Catatan temuan..."
-                      className="w-full bg-transparent focus:outline-none px-1"
-                    />
+                    {(() => {
+                      const isDamaged = isStatusDamaged(row.kondisi);
+                      const isMissing = isDamaged && !row.temuan?.trim();
+                      return (
+                        <div>
+                          <input
+                            type="text"
+                            value={row.temuan}
+                            onChange={(e) => handleItemChange(index, 'temuan', e.target.value)}
+                            placeholder={isDamaged ? "Wajib isi catatan temuan..." : "Catatan temuan..."}
+                            className={`w-full bg-transparent focus:outline-none px-1 py-0.5 transition-colors ${
+                              isMissing
+                                ? 'border border-red-500 bg-red-50/50 text-red-900 rounded font-medium'
+                                : 'border-b border-transparent focus:border-blue-500'
+                            }`}
+                          />
+                          {isMissing && (
+                            <span className="text-[8px] font-bold text-red-600 block mt-0.5 leading-tight">
+                              * Wajib isi catatan kerusakan
+                            </span>
+                          )}
+                        </div>
+                      );
+                    })()}
                   </td>
                 </tr>
               ))}
@@ -357,6 +396,7 @@ export default function FirstAidForm({ onBack, currentUser, overrideRigNo = null
         {/* Note kaki tabel */}
         <div className="text-[10px] italic text-slate-600 font-semibold">
           Note : List dapat disesuaikan dengan kontrak pelanggan
+        </div>
         </div>
 
         {/* Tanda Tangan Digital 2 Pihak (HFO & TOOLPUSHER) */}
@@ -390,7 +430,6 @@ export default function FirstAidForm({ onBack, currentUser, overrideRigNo = null
           onExportPdf={handleExportFirstAidPdf}
           onExportExcel={handleExportFirstAidExcel}
           saveState={saveState}
-          onReviewReport={handleReviewReport}
           recordId={recordId}
         />
       </form>

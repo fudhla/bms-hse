@@ -82,6 +82,7 @@ CREATE TABLE IF NOT EXISTS inspection_alerts (
   kondisi VARCHAR(100) NOT NULL,
   catatan_temuan TEXT NULL,
   lokasi_area VARCHAR(255) NULL,
+  formulir_asli VARCHAR(255) NULL,
   tindakan_rekomendasi VARCHAR(255) NULL,
   prioritas VARCHAR(50) DEFAULT 'Sedang',
   hfo_name VARCHAR(150) NULL,
@@ -90,7 +91,10 @@ CREATE TABLE IF NOT EXISTS inspection_alerts (
   tanggal_perbaikan DATE NULL,
   catatan_perbaikan TEXT NULL,
   diperbaiki_oleh VARCHAR(150) NULL,
-  status_alert ENUM('OPEN', 'PENDING_REVIEW', 'CLOSED', 'REJECTED') NOT NULL DEFAULT 'OPEN',
+  dikirim_oleh VARCHAR(150) NULL,
+  tanggal_kirim DATETIME NULL,
+  catatan_pengiriman TEXT NULL,
+  status_alert ENUM('OPEN', 'IN_PROGRESS', 'PENDING_REVIEW', 'CLOSED', 'REJECTED') NOT NULL DEFAULT 'OPEN',
   alasan_reject TEXT NULL,
   diverifikasi_oleh VARCHAR(150) NULL,
   tanggal_verifikasi DATETIME NULL,
@@ -98,3 +102,34 @@ CREATE TABLE IF NOT EXISTS inspection_alerts (
   updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
   INDEX idx_rig_status (rig_no, status_alert)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- 6. Buat Tabel form_templates (Master Form Dinamis & Standar K3)
+CREATE TABLE IF NOT EXISTS form_templates (
+  id VARCHAR(100) PRIMARY KEY,
+  form_code VARCHAR(100) NOT NULL UNIQUE,
+  form_name VARCHAR(255) NOT NULL,
+  category VARCHAR(100) DEFAULT 'Keselamatan Kerja (K3)',
+  description TEXT NULL,
+  version VARCHAR(50) DEFAULT '1.0',
+  status VARCHAR(50) NOT NULL DEFAULT 'Aktif',
+  fields_schema LONGTEXT NULL,
+  created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+  updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Seeder Formulir Standar K3 Resmi PT Besmindo
+INSERT INTO form_templates (id, form_code, form_name, category, status) VALUES
+('apar', 'BMSD/13/FO/HSE/12/25', 'APAR Inspection', 'Proteksi Kebakaran', 'Aktif'),
+('apd', 'BMSD/22/FO/HSE/01/26', 'PPE / APD Inspection', 'Keselamatan Kerja (K3)', 'Aktif'),
+('eyewash', 'BMSD/44/FO/HSE/12/25', 'Eye Wash & Shower Inspection', 'Tanggap Darurat & Medis', 'Aktif'),
+('firstaid', 'BMSD/46/FO/HSE/04/25', 'First Aid Box Inspection', 'Medis & P3K', 'Aktif'),
+('harness', 'BMSD/17/FO/HSE/08/26', 'Full Body Harness Inspection', 'Bekerja di Ketinggian', 'Aktif'),
+('oxigent', 'BMSD/47/FO/HSE/08/21', 'Oxygen Inspection', 'Tanggap Darurat & Medis', 'Aktif'),
+('scba', 'BMSD/43/FO/HSE/06/25', 'SCBA Inspection', 'Tanggap Darurat H2S', 'Aktif'),
+('spillkit', 'BMSD/48/FO/HSE/09/21', 'Spill Kit Inspection', 'Lingkungan & B3', 'Aktif'),
+('stretcher', 'BMSD/45/FO/HSE/06/20', 'Stretcher Inspection', 'Tanggap Darurat & Medis', 'Aktif')
+ON DUPLICATE KEY UPDATE 
+  form_name = VALUES(form_name),
+  category = VALUES(category),
+  status = VALUES(status);
+

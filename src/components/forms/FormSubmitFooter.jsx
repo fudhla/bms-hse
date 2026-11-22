@@ -24,12 +24,12 @@ import {
 } from 'lucide-react';
 import { validateInspectionSignatures } from './DigitalSignatureSection';
 import ValidationModal, { validateInspectionFormStrict } from './ValidationModal';
-import AdminApprovalPanel from './AdminApprovalPanel';
 import { useAuth } from '../../context/AuthContext';
 
 export default function FormSubmitFooter({
   onBack,
   onSubmitFinal,
+  onSaveDraft,
   onValidate,
   meta,
   submitting,
@@ -136,6 +136,20 @@ export default function FormSubmitFooter({
     // Auto-scroll halus ke komponen formulir yang perlu dilengkapi
     if (typeof document !== 'undefined') {
       const msg = (validationMessage || '').toLowerCase();
+
+      if (msg.includes('tanggal pemeriksaan terakhir') || msg.includes('last inspection')) {
+        const lastEl = document.querySelector('input[name="lastInspectionDate"], input[name="lastInspection"], [data-last-inspection]');
+        if (lastEl) {
+          lastEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+          lastEl.focus();
+          lastEl.classList.add('ring-4', 'ring-rose-500/50', 'transition-all', 'duration-500');
+          setTimeout(() => {
+            lastEl.classList.remove('ring-4', 'ring-rose-500/50');
+          }, 2500);
+          return;
+        }
+      }
+
       if (msg.includes('tanda tangan') || msg.includes('ttd') || msg.includes('hfo') || msg.includes('toolpusher')) {
         const allSections = document.querySelectorAll('#digital-signature-section, [data-signature-section]');
         let visibleEl = null;
@@ -240,14 +254,10 @@ export default function FormSubmitFooter({
         setToast({
           show: true,
           type: 'success',
-          title: statusLaporan === 'Revision' 
-            ? 'Laporan Revisi Berhasil Dikirim Ulang!'
-            : effectiveIsAdmin && status === 'submitted'
+          title: effectiveIsAdmin && status === 'submitted'
             ? 'Pembaruan Data Berhasil Disimpan!'
             : 'Inspeksi Berhasil Disetujui & Disimpan!',
-          message: statusLaporan === 'Revision'
-            ? 'Laporan telah dikirim kembali ke Admin HSE untuk persetujuan.'
-            : 'Dokumen telah dikunci secara sah & tercatat ke Admin HSE.'
+          message: 'Dokumen telah dikunci secara sah & tercatat ke Admin HSE.'
         });
       }, 950);
     } catch (err) {
@@ -269,7 +279,7 @@ export default function FormSubmitFooter({
 
   // Validasi Wajib Sebelum Export PDF
   const handleProtectedExportPdf = () => {
-    if (meta) {
+    if (meta && !effectiveIsAdmin && status !== 'submitted' && statusLaporan !== 'Approved') {
       const check = validateInspectionFormStrict(meta);
       if (!check.isValid) {
         triggerValidationModal(check.message);
@@ -352,76 +362,110 @@ export default function FormSubmitFooter({
 
       {/* ── FOOTER BAR FORMULIR ── */}
       <div className="pt-6 border-t border-slate-300">
-        {/* ── PANEL KEPUTUSAN ADMINISTRATOR (APPROVAL WORKFLOW) ── */}
-        {/* Ditampilkan tepat di atas kotak Mode Pembaruan Data jika pengguna adalah Administrator dan form berstatus Submitted (atau sudah memiliki status review) */}
-        {effectiveIsAdmin && (status === 'submitted' || statusLaporan === 'Submitted' || statusLaporan === 'Approved' || statusLaporan === 'Revision') && (
-          <div className="mb-4">
-            <AdminApprovalPanel
-              isAdmin={effectiveIsAdmin}
-              statusLaporan={statusLaporan || (status === 'submitted' ? 'Submitted' : 'Draft')}
-              currentStatus={statusLaporan || (status === 'submitted' ? 'Submitted' : 'Draft')}
-              reportStatus={statusLaporan || (status === 'submitted' ? 'Submitted' : 'Draft')}
-              catatanAdmin={catatanAdmin}
-              onReviewReport={onReviewReport || onReview}
-              onReviewComplete={onReviewComplete}
-              reportId={recordId || reportId}
-              recordId={recordId || reportId}
-              submitting={submitting}
-            />
-          </div>
-        )}
-
-        {/* KASUS 1: ADMIN EDIT PADA FORM YANG SUDAH SUBMITTED */}
-        {effectiveIsAdmin && status === 'submitted' ? (
-          <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-4 rounded-xl bg-blue-50/70 border border-blue-300">
-            <div className="flex items-center space-x-3">
-              <div className="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center flex-shrink-0 shadow-xs">
-                <ShieldCheck className="w-5 h-5 text-blue-700" />
+        {/* KASUS 1: ADMIN PADA FORM YANG SUDAH SUBMITTED */}
+        {effectiveIsAdmin && (status === 'submitted' || statusLaporan === 'Submitted' || statusLaporan === 'Approved') ? (
+          adminEditMode ? (
+            <div className="flex flex-col sm:flex-row items-center justify-between gap-4 p-4 rounded-xl bg-blue-50/70 border border-blue-300">
+              <div className="flex items-center space-x-3">
+                <div className="w-10 h-10 rounded-full bg-blue-100 flex items-center justify-center flex-shrink-0 shadow-xs">
+                  <ShieldCheck className="w-5 h-5 text-blue-700" />
+                </div>
+                <div>
+                  <h4 className="font-bold text-sm text-slate-900 flex items-center space-x-1.5">
+                    <span>Mode Pembaruan Data (Hak Akses Administrator)</span>
+                  </h4>
+                  <p className="text-xs text-slate-600 mt-0.5">
+                    Formulir dalam mode edit terbuka. Perbarui checklist atau catatan, lalu klik Simpan Perubahan.
+                  </p>
+                </div>
               </div>
-              <div>
-                <h4 className="font-bold text-sm text-slate-900 flex items-center space-x-1.5">
-                  <span>Mode Pembaruan Data (Hak Akses Administrator)</span>
-                </h4>
-                <p className="text-xs text-slate-600 mt-0.5">
-                  Formulir berstatus Submitted. Anda dapat memperbarui checklist, catatan, dan foto lalu klik tombol di kanan untuk menyimpan revisi.
-                </p>
-              </div>
-            </div>
 
-            <div className="flex items-center gap-2.5 flex-shrink-0 flex-wrap sm:flex-nowrap w-full sm:w-auto justify-end">
-              {onExportPdf && (
+              <div className="flex items-center gap-2.5 flex-shrink-0 flex-wrap sm:flex-nowrap w-full sm:w-auto justify-end">
+                {onExportPdf && (
+                  <button
+                    type="button"
+                    onClick={handleProtectedExportPdf}
+                    className="flex items-center gap-2 bg-red-600 hover:bg-red-700 active:bg-red-800 text-white font-bold text-xs py-2 px-4 rounded-xl shadow-xs hover:shadow-md transform hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200 cursor-pointer whitespace-nowrap flex-shrink-0"
+                    title="Download Format PDF Resmi"
+                  >
+                    <FileText className="w-4 h-4 text-white" />
+                    <span className="text-white">Export PDF</span>
+                  </button>
+                )}
+                {onExportExcel && (
+                  <button
+                    type="button"
+                    onClick={onExportExcel}
+                    className="flex items-center gap-2 bg-green-600 hover:bg-green-700 active:bg-green-800 text-white font-bold text-xs py-2 px-4 rounded-xl shadow-xs hover:shadow-md transform hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200 cursor-pointer whitespace-nowrap flex-shrink-0"
+                    title="Download Data Excel (.xlsx)"
+                  >
+                    <Table className="w-4 h-4 text-white" />
+                    <span className="text-white">Export Excel</span>
+                  </button>
+                )}
                 <button
                   type="button"
-                  onClick={handleProtectedExportPdf}
-                  className="flex items-center gap-2 bg-red-600 hover:bg-red-700 active:bg-red-800 text-white font-bold text-xs py-2 px-4 rounded-xl shadow-xs hover:shadow-md transform hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200 cursor-pointer whitespace-nowrap flex-shrink-0"
-                  title="Download Format PDF Resmi"
+                  onClick={handleOpenConfirmModal}
+                  disabled={submitting}
+                  className="flex items-center gap-2 px-5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 text-white font-bold text-xs shadow-xs hover:shadow-md transform hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200 cursor-pointer disabled:opacity-50 whitespace-nowrap flex-shrink-0"
                 >
-                  <FileText className="w-4 h-4 text-white" />
-                  <span className="text-white">Export PDF</span>
+                  {submitting ? <RefreshCw className="w-4 h-4 animate-spin text-white" /> : <Save className="w-4 h-4 text-white" />}
+                  <span className="text-white">{submitting ? 'Menyimpan...' : 'Simpan Perubahan'}</span>
                 </button>
-              )}
-              {onExportExcel && (
-                <button
-                  type="button"
-                  onClick={onExportExcel}
-                  className="flex items-center gap-2 bg-green-600 hover:bg-green-700 active:bg-green-800 text-white font-bold text-xs py-2 px-4 rounded-xl shadow-xs hover:shadow-md transform hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200 cursor-pointer whitespace-nowrap flex-shrink-0"
-                  title="Download Data Excel (.xlsx)"
-                >
-                  <Table className="w-4 h-4 text-white" />
-                  <span className="text-white">Export Excel</span>
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={handleOpenConfirmModal}
-                disabled={submitting}
-                className="flex items-center gap-2 px-5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 active:bg-blue-800 text-white font-bold text-xs shadow-xs hover:shadow-md transform hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200 cursor-pointer disabled:opacity-50 whitespace-nowrap flex-shrink-0"
-              >
-                {submitting ? <RefreshCw className="w-4 h-4 animate-spin text-white" /> : <Save className="w-4 h-4 text-white" />}
-                <span className="text-white">{submitting ? 'Menyimpan...' : 'Simpan Perubahan (Admin)'}</span>
-              </button>
+              </div>
             </div>
-          </div>
+          ) : (
+            <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 p-4 sm:p-5 rounded-2xl border shadow-xs bg-slate-50 dark:bg-slate-900 border-slate-300 dark:border-slate-800">
+              <div className="flex items-center space-x-3.5 flex-1 min-w-0">
+                <div className="w-10 h-10 rounded-xl text-white flex items-center justify-center flex-shrink-0 shadow-sm bg-emerald-600">
+                  <ShieldCheck className="w-5 h-5 text-white" />
+                </div>
+                <div className="min-w-0">
+                  <h4 className="font-extrabold text-sm text-slate-900 dark:text-white leading-snug">
+                    Laporan Sah &amp; Terkunci (Mode Pratinjau Admin)
+                  </h4>
+                  <p className="text-xs text-slate-600 dark:text-slate-400 mt-0.5 leading-relaxed">
+                    Formulir telah disubmit oleh tim Rig. Untuk melakukan pengeditan atau koreksi data, gunakan tombol <strong>"Edit Formulir"</strong> pada banner di bagian atas.
+                  </p>
+                </div>
+              </div>
+
+              <div className="flex items-center gap-2.5 flex-shrink-0 flex-wrap sm:flex-nowrap w-full sm:w-auto justify-end">
+                {onExportPdf && (
+                  <button
+                    type="button"
+                    onClick={handleProtectedExportPdf}
+                    className="flex items-center gap-2 bg-red-600 hover:bg-red-700 active:bg-red-800 text-white font-bold text-xs py-2 px-4 rounded-xl shadow-xs hover:shadow-md transform hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200 cursor-pointer whitespace-nowrap flex-shrink-0"
+                    title="Download Format PDF Resmi"
+                  >
+                    <FileText className="w-4 h-4 text-white" />
+                    <span className="text-white">Export PDF</span>
+                  </button>
+                )}
+                {onExportExcel && (
+                  <button
+                    type="button"
+                    onClick={onExportExcel}
+                    className="flex items-center gap-2 bg-green-600 hover:bg-green-700 active:bg-green-800 text-white font-bold text-xs py-2 px-4 rounded-xl shadow-xs hover:shadow-md transform hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200 cursor-pointer whitespace-nowrap flex-shrink-0"
+                    title="Download Data Excel (.xlsx)"
+                  >
+                    <Table className="w-4 h-4 text-white" />
+                    <span className="text-white">Export Excel</span>
+                  </button>
+                )}
+                {onBack && (
+                  <button
+                    type="button"
+                    onClick={onBack}
+                    className="flex items-center gap-2 bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs py-2 px-4 rounded-xl shadow-xs hover:shadow-md transition-all duration-200 cursor-pointer whitespace-nowrap flex-shrink-0"
+                  >
+                    <ArrowLeft className="w-4 h-4 text-white" />
+                    <span>Kembali</span>
+                  </button>
+                )}
+              </div>
+            </div>
+          )
         ) : isLocked ? (
           /* KASUS 2: TERKUNCI / SUBMITTED / APPROVED UNTUK USER BIASA (RIG) */
           <div className="flex flex-col lg:flex-row items-start lg:items-center justify-between gap-4 p-4 sm:p-5 rounded-2xl border shadow-xs bg-gradient-to-r from-emerald-50/90 to-emerald-100/40 border-emerald-300">
@@ -479,13 +523,9 @@ export default function FormSubmitFooter({
           <div className="flex flex-col sm:flex-row items-center justify-between gap-4">
             {/* Auto-save indicator */}
             <div className="text-xs text-slate-600 font-medium flex items-center space-x-2">
-              <span className={`w-2 h-2 rounded-full ${statusLaporan === 'Revision' ? 'bg-orange-500' : 'bg-amber-500'} animate-pulse flex-shrink-0`}></span>
+              <span className="w-2 h-2 rounded-full bg-amber-500 animate-pulse flex-shrink-0"></span>
               <span>
-                {statusLaporan === 'Revision' ? (
-                  <>Perbaikan data formulir siap. Klik <strong>Kirim Ulang Laporan</strong> untuk mengirim kembali ke Admin.</>
-                ) : (
-                  <>Inputan otomatis tersimpan sebagai draft. Tekan <strong>Kunci &amp; Submit Final</strong> untuk mengunci dokumen secara sah.</>
-                )}
+                Inputan otomatis tersimpan sebagai draft. Tekan <strong>Kunci &amp; Submit Final</strong> untuk mengunci dokumen secara sah.
               </span>
             </div>
 
@@ -527,21 +567,13 @@ export default function FormSubmitFooter({
                 type="button"
                 onClick={handleOpenConfirmModal}
                 disabled={submitting}
-                className={`group relative inline-flex items-center gap-2 px-5 py-2 rounded-xl text-white font-bold text-xs shadow-xs hover:shadow-md transform hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200 cursor-pointer disabled:opacity-50 overflow-hidden whitespace-nowrap flex-shrink-0 ${
-                  statusLaporan === 'Revision'
-                    ? 'bg-orange-600 hover:bg-orange-700 active:bg-orange-800'
-                    : 'bg-blue-600 hover:bg-blue-700 active:bg-blue-800'
-                }`}
+                className="group relative inline-flex items-center gap-2 px-5 py-2 rounded-xl text-white font-bold text-xs shadow-xs hover:shadow-md transform hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200 cursor-pointer disabled:opacity-50 overflow-hidden whitespace-nowrap flex-shrink-0 bg-blue-600 hover:bg-blue-700 active:bg-blue-800"
               >
                 {/* Micro shimmer highlight on button */}
                 <span className="absolute inset-0 w-full h-full bg-gradient-to-r from-transparent via-white/20 to-transparent -translate-x-full group-hover:translate-x-full transition-transform duration-700 pointer-events-none" />
-                {statusLaporan === 'Revision' ? (
-                  submitting ? <RefreshCw className="w-4 h-4 animate-spin text-white" /> : <RefreshCw className="w-4 h-4 text-white" />
-                ) : (
-                  <Lock className="w-4 h-4 text-white" />
-                )}
+                <Lock className="w-4 h-4 text-white" />
                 <span className="text-white">
-                  {statusLaporan === 'Revision' ? 'Kirim Ulang Laporan' : 'Kunci & Submit Final'}
+                  Kunci &amp; Submit Final
                 </span>
               </button>
             </div>
@@ -570,9 +602,7 @@ export default function FormSubmitFooter({
                 </div>
                 <div>
                   <h3 className="font-extrabold text-sm text-slate-900">
-                    {statusLaporan === 'Revision'
-                      ? 'Kirim Ulang Laporan Revisi'
-                      : effectiveIsAdmin && status === 'submitted'
+                    {effectiveIsAdmin && status === 'submitted'
                       ? 'Simpan Pembaruan Data Admin'
                       : 'Persetujuan Dokumen Inspeksi'}
                   </h3>
@@ -597,16 +627,12 @@ export default function FormSubmitFooter({
             <div className="p-6 space-y-4 text-xs">
               <div className="p-3.5 rounded-2xl bg-blue-50 border border-blue-200 text-blue-950 space-y-1">
                 <p className="font-extrabold text-xs">
-                  {statusLaporan === 'Revision'
-                    ? 'Perhatian Pengiriman Revisi:'
-                    : effectiveIsAdmin && status === 'submitted'
+                  {effectiveIsAdmin && status === 'submitted'
                     ? 'Perhatian Pembaruan Administrator:'
                     : 'Pernyataan Keabsahan Pemeriksaan:'}
                 </p>
                 <p className="text-[11px] leading-relaxed text-blue-900">
-                  {statusLaporan === 'Revision'
-                    ? 'Dengan mengirim ulang, laporan ini akan kembali berstatus Submitted dan menunggu peninjauan/persetujuan dari Administrator HSE.'
-                    : effectiveIsAdmin && status === 'submitted'
+                  {effectiveIsAdmin && status === 'submitted'
                     ? 'Seluruh revisi pada checklist fisik dan catatan inspeksi akan langsung diperbarui ke database pusat.'
                     : 'Dengan menyetujui, formulir ini akan resmi terkunci (Submitted / Read-Only), tervalidasi dengan tanda tangan digital, dan tidak dapat diubah kembali oleh personil Rig.'}
                 </p>
@@ -661,11 +687,7 @@ export default function FormSubmitFooter({
                       {/* Animated Label */}
                       <div className="absolute inset-0 flex items-center justify-center pointer-events-none text-slate-500 font-bold text-[11px] tracking-wide">
                         <span className="flex items-center space-x-1">
-                          <span>
-                            {statusLaporan === 'Revision'
-                              ? 'Geser ke kanan untuk kirim ulang'
-                              : 'Geser ke kanan untuk menyetujui'}
-                          </span>
+                          <span>Geser ke kanan untuk menyetujui</span>
                           <span className="text-emerald-600 font-black animate-pulse">❯❯❯</span>
                         </span>
                       </div>
@@ -693,21 +715,11 @@ export default function FormSubmitFooter({
                   <button
                     type="button"
                     onClick={executeApproval}
-                    className={`w-full py-3 rounded-2xl text-white font-extrabold text-xs transition shadow-md flex items-center justify-center space-x-2 cursor-pointer active:scale-95 ${
-                      statusLaporan === 'Revision'
-                        ? 'bg-orange-600 hover:bg-orange-700 shadow-orange-500/30'
-                        : 'bg-blue-600 hover:bg-blue-700 shadow-blue-500/30'
-                    }`}
+                    className="w-full py-3 rounded-2xl text-white font-extrabold text-xs transition shadow-md flex items-center justify-center space-x-2 cursor-pointer active:scale-95 bg-blue-600 hover:bg-blue-700 shadow-blue-500/30"
                   >
-                    {statusLaporan === 'Revision' ? (
-                      <RefreshCw className="w-4 h-4 text-white" />
-                    ) : (
-                      <Check className="w-4 h-4 stroke-[2.5] text-white" />
-                    )}
+                    <Check className="w-4 h-4 stroke-[2.5] text-white" />
                     <span className="text-white">
-                      {statusLaporan === 'Revision'
-                        ? 'Kirim Ulang Laporan Sekarang'
-                        : 'Setujui & Kunci Laporan Sekarang'}
+                      Setujui &amp; Kunci Laporan Sekarang
                     </span>
                   </button>
                 </div>
@@ -774,17 +786,13 @@ export default function FormSubmitFooter({
 
             {/* Title & Feedback */}
             <h3 className="text-lg font-black text-slate-900 tracking-tight mt-3">
-              {statusLaporan === 'Revision'
-                ? 'Laporan Revisi Berhasil Dikirim Ulang!'
-                : effectiveIsAdmin && status === 'submitted'
+              {effectiveIsAdmin && status === 'submitted'
                 ? 'Pembaruan Data Berhasil Disimpan!'
                 : 'Inspeksi Berhasil Disetujui & Disimpan!'}
             </h3>
 
             <p className="text-xs text-slate-600 mt-2 leading-relaxed">
-              {statusLaporan === 'Revision'
-                ? 'Laporan perbaikan Anda telah berhasil dikirimkan kembali ke Admin HSE untuk verifikasi persetujuan.'
-                : 'Dokumen telah resmi disahkan ke dalam sistem HSE PT. Besmindo Materi Sewatama. Formulir kini berstatus Terkunci (Submitted) dan aman di database.'}
+              Dokumen telah resmi disahkan ke dalam sistem HSE PT. Besmindo Materi Sewatama. Formulir kini berstatus Terkunci (Submitted) dan aman di database.
             </p>
 
             {/* Status Pills */}

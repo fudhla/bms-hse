@@ -1,14 +1,5 @@
 import React, { useState, useEffect } from 'react';
 import { 
-  Flame, 
-  ShieldAlert, 
-  Eye, 
-  HeartPulse, 
-  Shield, 
-  Cylinder, 
-  Wind, 
-  Box, 
-  Activity, 
   ChevronRight,
   CheckCircle2,
   XCircle,
@@ -28,19 +19,7 @@ import { useTheme } from '../context/ThemeContext';
 import { usePeriod } from '../context/PeriodContext';
 import CustomMonthPicker from './CustomMonthPicker';
 import { MONTH_NAMES, API_BASE_URL } from '../constants/periodConstants';
-
-// ── 9 FORMULIR STANDAR INSPEKSI HSE ─────────────────────────────
-export const DEFAULT_FORMS = [
-  { form_id: 'apar',      title: 'APAR Inspection Form',                 doc_no: 'BMSD/13/FO/HSE/12/25' },
-  { form_id: 'apd',       title: 'APD / PPE Inspection Form',             doc_no: 'BMSD/22/FO/HSE/01/26' },
-  { form_id: 'eyewash',   title: 'Eye Wash & Shower Inspection Form',     doc_no: 'BMSD/44/FO/HSE/12/25' },
-  { form_id: 'firstaid',  title: 'First Aid Box Form',                    doc_no: 'BMSD/46/FO/HSE/04/25' },
-  { form_id: 'harness',   title: 'Harness Inspection Form',               doc_no: 'BMSD/17/FO/HSE/08/26' },
-  { form_id: 'oxigent',   title: 'Oxigent Monthly Form',                  doc_no: 'BMSD/47/FO/HSE/08/21' },
-  { form_id: 'scba',      title: 'SCBA Monthly Form',                     doc_no: 'BMSD/43/FO/HSE/06/25' },
-  { form_id: 'spillkit',  title: 'Spill Kit Inspection Form',             doc_no: 'BMSD/48/FO/HSE/09/21' },
-  { form_id: 'stretcher', title: 'Stretcher Inspection Form',             doc_no: 'BMSD/45/FO/HSE/06/20' },
-];
+import { isLegacyForm, LEGACY_FORM_CODES } from '../constants/legacyForms';
 
 export default function DashboardOverview({ onSelectForm }) {
   const { user, token } = useAuth();
@@ -60,33 +39,7 @@ export default function DashboardOverview({ onSelectForm }) {
   const isAdmin = user?.role === 'admin';
   const userRigName = user?.rig_name || user?.rig_no || user?.rig || (user?.username?.toUpperCase?.()?.includes('BMS') ? user.username.toUpperCase() : 'BMS 01');
 
-  // Ikon Map untuk 9 Form
-  const iconMap = {
-    apar: Flame,
-    apd: ShieldAlert,
-    eyewash: Eye,
-    firstaid: HeartPulse,
-    harness: Shield,
-    oxigent: Cylinder,
-    scba: Wind,
-    spillkit: Box,
-    stretcher: Activity
-  };
-
-  // Warna Aksen untuk Form
-  const colorMap = {
-    apar: 'text-rose-600 bg-rose-50 dark:bg-rose-950/50 dark:text-rose-400',
-    apd: 'text-amber-600 bg-amber-50 dark:bg-amber-950/50 dark:text-amber-400',
-    eyewash: 'text-cyan-600 bg-cyan-50 dark:bg-cyan-950/50 dark:text-cyan-400',
-    firstaid: 'text-emerald-600 bg-emerald-50 dark:bg-emerald-950/50 dark:text-emerald-400',
-    harness: 'text-purple-600 bg-purple-50 dark:bg-purple-950/50 dark:text-purple-400',
-    oxigent: 'text-sky-600 bg-sky-50 dark:bg-sky-950/50 dark:text-sky-400',
-    scba: 'text-indigo-600 bg-indigo-50 dark:bg-indigo-950/50 dark:text-indigo-400',
-    spillkit: 'text-teal-600 bg-teal-50 dark:bg-teal-950/50 dark:text-teal-400',
-    stretcher: 'text-red-600 bg-red-50 dark:bg-red-950/50 dark:text-red-400'
-  };
-
-  const monthNames = [
+  const monthNames = MONTH_NAMES || [
     'Januari', 'Februari', 'Maret', 'April', 'Mei', 'Juni',
     'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember'
   ];
@@ -139,34 +92,45 @@ export default function DashboardOverview({ onSelectForm }) {
   // Filter Rigs untuk Admin
   const filteredRigs = (overviewData?.rigs || []).filter((r) => {
     const matchesSearch = (r?.rig_name || '').toLowerCase().includes(searchQuery.toLowerCase());
-    if (statusFilter === 'complete') return matchesSearch && r.is_complete;
-    if (statusFilter === 'draft') return matchesSearch && !r.is_complete && (r.draft_count > 0);
-    if (statusFilter === 'incomplete') return matchesSearch && !r.is_complete;
+    if (statusFilter === 'complete') return matchesSearch && Boolean(r?.is_complete);
+    if (statusFilter === 'draft') return matchesSearch && !r?.is_complete && ((r?.draft_count ?? 0) > 0);
+    if (statusFilter === 'incomplete') return matchesSearch && !r?.is_complete;
     return matchesSearch;
   });
 
-  // Metrik aman Rig Karyawan dengan fallback dan optional chaining
+  // Metrik aman Rig Karyawan: total forms dinamis dari API master form aktif
+  const activeDefs = overviewData?.form_definitions || [];
   const submittedCount = rigData?.submitted_count ?? rigData?.filled_count ?? 0;
   const draftCount = rigData?.draft_count ?? 0;
-  const totalForms = rigData?.total_forms ?? 9;
+  const totalForms = rigData?.total_forms ?? (activeDefs.length || 0);
   const notStartedCount = rigData?.not_started_count ?? Math.max(0, totalForms - submittedCount - draftCount);
   const percentage = rigData?.percentage ?? (totalForms > 0 ? Math.round((submittedCount / totalForms) * 100) : 0);
 
-  // Daftar 9 formulir aman: gunakan data dari backend jika ada, fallback ke DEFAULT_FORMS
+  // Summary Admin aman
+  const adminSummary = overviewData?.summary || {};
+
+  // Daftar formulir 100% dinamis dari API backend (hanya form berstatus Aktif)
   const safeFormsList = (rigData?.forms && Array.isArray(rigData.forms) && rigData.forms.length > 0)
     ? rigData.forms.map(form => ({
         ...form,
         form_id: form?.form_id || form?.id,
-        title: form?.title || DEFAULT_FORMS.find(d => d.form_id === (form?.form_id || form?.id))?.title || 'Formulir HSE',
-        doc_no: form?.doc_no || form?.docNo || DEFAULT_FORMS.find(d => d.form_id === (form?.form_id || form?.id))?.doc_no || '-',
+        form_code: form?.form_code || form?.doc_no || form?.docNo,
+        is_dynamic: Boolean(form?.is_dynamic),
+        title: form?.title || 'Formulir HSE',
+        doc_no: form?.doc_no || form?.docNo || form?.form_code || '-',
         status: form?.status || (form?.is_filled ? 'submitted' : (form?.is_draft ? 'draft' : 'not_started')),
         status_laporan: form?.status_laporan || (form?.status === 'submitted' ? 'Submitted' : 'Draft'),
         catatan_admin: form?.catatan_admin || '',
         last_submitted: form?.last_submitted || null,
         hfo_name: form?.hfo_name || null
       }))
-    : DEFAULT_FORMS.map(def => ({
+    : activeDefs.map(def => ({
         ...def,
+        form_id: def?.id || def?.form_id,
+        form_code: def?.form_code || def?.docNo || def?.doc_no,
+        title: def?.title || 'Formulir HSE',
+        doc_no: def?.docNo || def?.doc_no || '-',
+        is_dynamic: Boolean(def?.is_dynamic),
         status: 'not_started',
         status_laporan: 'Draft',
         catatan_admin: '',
@@ -363,114 +327,117 @@ export default function DashboardOverview({ onSelectForm }) {
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {safeFormsList.map((form) => {
-                const Icon = iconMap[form?.form_id] || FileCheck2;
                 // 3-color status: use form.status if available, fallback to is_filled
                 const status = form?.status || (form?.is_filled ? 'submitted' : (form?.is_draft ? 'draft' : 'not_started'));
+                const isSubmitted = status === 'submitted' || form?.status_laporan === 'Submitted' || form?.status_laporan === 'Approved';
+                const isDraft = !isSubmitted && (status === 'draft' || form?.status_laporan === 'Draft');
+
+                // Warna Border Kartu menyesuaikan Status Form
+                const cardBorderClass = isSubmitted
+                  ? 'border-emerald-200 dark:border-emerald-900/60 hover:border-emerald-400'
+                  : isDraft
+                  ? 'border-amber-200 dark:border-amber-900/60 hover:border-amber-400'
+                  : 'border-red-200/80 dark:border-red-900/60 hover:border-red-400';
 
                 return (
                   <div
                     key={form?.form_id}
-                    className="bg-white dark:bg-slate-900 rounded-2xl border border-slate-200/80 dark:border-slate-800 shadow-sm hover:shadow-xl hover:shadow-slate-200/70 dark:hover:border-slate-700 dark:hover:shadow-2xl dark:hover:shadow-slate-950/80 hover:-translate-y-1 transition-all duration-300 flex flex-col justify-between group overflow-hidden"
+                    className={`bg-white dark:bg-slate-900 rounded-2xl border ${cardBorderClass} shadow-xs hover:shadow-xl hover:shadow-slate-200/60 dark:hover:shadow-2xl dark:hover:shadow-slate-950/80 hover:-translate-y-1 transition-all duration-300 flex flex-col justify-between group overflow-hidden`}
                   >
                     {/* Area Konten Utama */}
                     <div className="p-5 flex-1 flex flex-col justify-between">
                       <div>
-                        {/* Header Kartu Form */}
-                        <div className="flex justify-between items-start mb-3.5">
-                          {/* Ikon Form dengan container lembut */}
-                          <div className="w-10 h-10 flex items-center justify-center rounded-xl bg-slate-50 dark:bg-slate-800/80 border border-slate-100 dark:border-slate-700/80 shadow-xs">
-                            <Icon className="w-5 h-5 text-blue-600 dark:text-cyan-400" />
+                        {/* Header Kartu Form: Judul & Kode Dokumen di Kiri, Status Badge di Kanan */}
+                        <div className="flex justify-between items-start gap-3 mb-3">
+                          <div className="min-w-0 flex-1">
+                            <h4 className="font-extrabold text-sm sm:text-base text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-cyan-300 transition-colors line-clamp-2 leading-snug">
+                              {form?.title || 'Formulir Inspeksi'}
+                            </h4>
+                            <p className="text-[11px] font-mono text-slate-400 dark:text-slate-500 mt-0.5 tracking-tight">
+                              {form?.doc_no || '-'}
+                            </p>
                           </div>
 
-                          {/* Status Badge — Workflow Aware */}
-                          {form?.status_laporan === 'Revision' ? (
-                            <span className="inline-flex items-center space-x-1 text-[10px] sm:text-xs font-bold px-3 py-1 rounded-full bg-orange-500 text-white border border-orange-600 shadow-md animate-pulse">
-                              <AlertTriangle className="w-3.5 h-3.5 text-white" />
-                              <span>PERLU REVISI</span>
-                            </span>
-                          ) : (status === 'submitted' || form?.status_laporan === 'Submitted' || form?.status_laporan === 'Approved') ? (
-                            <span className="inline-flex items-center space-x-1 text-[10px] font-black px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-500/10 dark:text-emerald-400 border border-emerald-200 dark:border-emerald-500/25">
-                              <CheckCircle2 className="w-3.5 h-3.5" />
+                          {/* Status Badge — 3 Warna: Merah (Belum Diisi), Kuning (Draft), Hijau (Terkirim / Sah) */}
+                          {isSubmitted ? (
+                            <span className="inline-flex items-center space-x-1 text-[11px] font-bold px-2.5 py-1 rounded-full bg-emerald-50 text-emerald-700 dark:bg-emerald-950/60 dark:text-emerald-300 border border-emerald-300 dark:border-emerald-800 flex-shrink-0">
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                               <span>TERKIRIM (SAH)</span>
                             </span>
-                          ) : status === 'draft' ? (
-                            <span className="inline-flex items-center space-x-1 text-[10px] font-black px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 dark:bg-amber-500/10 dark:text-amber-400 border border-amber-200 dark:border-amber-500/25">
-                              <Clock className="w-3.5 h-3.5" />
+                          ) : isDraft ? (
+                            <span className="inline-flex items-center space-x-1 text-[11px] font-bold px-2.5 py-1 rounded-full bg-amber-50 text-amber-700 dark:bg-amber-950/60 dark:text-amber-300 border border-amber-300 dark:border-amber-800 flex-shrink-0">
+                              <Clock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                               <span>DRAFT</span>
                             </span>
                           ) : (
-                            <span className="inline-flex items-center space-x-1 text-[10px] font-black px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 dark:bg-slate-800 dark:text-slate-400 border border-slate-200 dark:border-slate-700">
-                              <XCircle className="w-3.5 h-3.5" />
+                            <span className="inline-flex items-center space-x-1 text-[11px] font-bold px-2.5 py-1 rounded-full bg-red-50 text-red-700 dark:bg-red-950/60 dark:text-red-300 border border-red-300 dark:border-red-800 flex-shrink-0">
+                              <XCircle className="w-3.5 h-3.5 text-red-600 dark:text-red-400" />
                               <span>BELUM DIISI</span>
                             </span>
                           )}
                         </div>
-
-                        <h4 className="font-bold text-sm text-slate-900 dark:text-white group-hover:text-blue-600 dark:group-hover:text-cyan-300 transition-colors">
-                          {form?.title || 'Formulir Inspeksi'}
-                        </h4>
-                        <p className="text-[10px] font-mono text-slate-400 dark:text-slate-500 mt-0.5">
-                          {form?.doc_no || '-'}
-                        </p>
                       </div>
 
                       {/* Info Pengisian Metadata */}
                       <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800/80 text-[11px]">
-                        {form?.status_laporan === 'Revision' ? (
-                          <div className="p-2.5 rounded-xl bg-orange-100 dark:bg-orange-950/60 border-2 border-orange-500 text-orange-900 dark:text-orange-200">
-                            <div className="flex items-center space-x-1 font-bold text-xs text-orange-800 dark:text-orange-300">
-                              <AlertTriangle className="w-4 h-4 text-orange-600 flex-shrink-0" />
-                              <span>Catatan Admin:</span>
-                            </div>
-                            <p className="text-xs mt-1 line-clamp-2 italic text-slate-800 dark:text-slate-200 font-medium">
-                              "{form?.catatan_admin || 'Silakan periksa dan perbaiki data inspeksi.'}"
-                            </p>
-                          </div>
-                        ) : (status === 'submitted' || form?.status_laporan === 'Submitted' || form?.status_laporan === 'Approved') ? (
+                        {isSubmitted ? (
                           <div className="space-y-1 text-slate-600 dark:text-slate-300">
-                            <div className="flex items-center space-x-1 text-emerald-600 dark:text-emerald-400 font-semibold">
-                              <CheckCircle2 className="w-3.5 h-3.5" />
+                            <div className="flex items-center space-x-1.5 text-emerald-700 dark:text-emerald-400 font-semibold text-xs">
+                              <CheckCircle2 className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400" />
                               <span>Tgl: {form?.last_submitted ? String(form.last_submitted).split('T')[0] : '-'} (Sah / Selesai)</span>
                             </div>
                             {form?.hfo_name && (
-                              <p className="truncate text-slate-400 dark:text-slate-500">
+                              <p className="truncate text-slate-400 dark:text-slate-500 text-[11px]">
                                 Oleh: <span className="font-medium text-slate-600 dark:text-slate-300">{form.hfo_name}</span>
                               </p>
                             )}
                           </div>
-                        ) : status === 'draft' ? (
-                          <p className="text-amber-600 dark:text-amber-400 font-semibold flex items-center space-x-1">
-                            <Clock className="w-3.5 h-3.5" />
+                        ) : isDraft ? (
+                          <p className="text-amber-700 dark:text-amber-400 font-semibold text-xs flex items-center space-x-1.5">
+                            <Clock className="w-3.5 h-3.5 text-amber-600 dark:text-amber-400" />
                             <span>Draft tersimpan — belum dikirim</span>
                           </p>
                         ) : (
-                          <p className="text-slate-400 dark:text-slate-500 text-xs flex items-center space-x-1">
+                          <p className="text-red-600/90 dark:text-red-400 text-xs flex items-center space-x-1.5 font-medium">
+                            <XCircle className="w-3.5 h-3.5 text-red-500 dark:text-red-400" />
                             <span>Belum ada data inspeksi tersimpan</span>
                           </p>
                         )}
                       </div>
                     </div>
 
-                    {/* Tombol Aksi Full-Width Bawah (Tegas di Light Mode, Luminous Elegan di Dark Mode) */}
+                    {/* Tombol Aksi Full-Width Bawah (Tegas Sesuai Warna Status) */}
                     <button
                       type="button"
-                      onClick={() => onSelectForm({ formKey: form?.form_id, rigName: userRigName, month: selectedMonth, year: selectedYear })}
+                      onClick={() => {
+                        const formCode = form?.form_code || form?.doc_no || form?.form_id;
+                        const isLegacy = isLegacyForm(formCode) || isLegacyForm(form?.form_id);
+                        const linkUrl = isLegacy
+                          ? `/inspeksi/legacy/${encodeURIComponent(formCode || form?.form_id)}`
+                          : `/inspeksi/dynamic/${encodeURIComponent(formCode)}`;
+
+                        onSelectForm({
+                          formKey: form?.form_id,
+                          formCode: formCode,
+                          isDynamic: !isLegacy,
+                          linkUrl,
+                          rigName: userRigName,
+                          month: selectedMonth,
+                          year: selectedYear
+                        });
+                      }}
                       className={`w-full py-3.5 text-[13px] font-bold flex justify-center items-center gap-2 transition-all duration-300 rounded-b-2xl cursor-pointer ${
-                        form?.status_laporan === 'Revision'
-                          ? 'bg-orange-600 text-white group-hover:bg-orange-700 group-hover:shadow-lg dark:bg-orange-600 dark:hover:bg-orange-500'
-                          : (status === 'submitted' || form?.status_laporan === 'Submitted' || form?.status_laporan === 'Approved')
-                          ? 'bg-emerald-100/90 text-emerald-800 border-t border-emerald-200/90 group-hover:bg-emerald-600 group-hover:text-white group-hover:border-emerald-600 group-hover:shadow-md dark:bg-emerald-500/10 dark:text-emerald-400 dark:border-t dark:border-emerald-500/25 dark:group-hover:bg-emerald-500/25'
-                          : status === 'draft'
-                          ? 'bg-amber-100/90 text-amber-900 border-t border-amber-200/90 group-hover:bg-amber-500 group-hover:text-white group-hover:border-amber-500 group-hover:shadow-md dark:bg-amber-500/10 dark:text-amber-400 dark:border-t dark:border-amber-500/25'
-                          : 'bg-slate-100 text-slate-800 border-t border-slate-200 group-hover:bg-blue-600 group-hover:text-white dark:bg-slate-800 dark:text-slate-300'
+                        isSubmitted
+                          ? 'bg-emerald-600 text-white hover:bg-emerald-700 group-hover:shadow-md dark:bg-emerald-600 dark:hover:bg-emerald-500'
+                          : isDraft
+                          ? 'bg-amber-50 text-amber-800 border-t border-amber-200 hover:bg-amber-600 hover:text-white dark:bg-amber-950/40 dark:text-amber-300 dark:border-amber-800/80 dark:hover:bg-amber-600 dark:hover:text-white'
+                          : 'bg-red-50 text-red-700 border-t border-red-200 hover:bg-red-600 hover:text-white dark:bg-red-950/40 dark:text-red-300 dark:border-red-900/50 dark:hover:bg-red-600 dark:hover:text-white'
                       }`}
                     >
                       <span>
-                        {form?.status_laporan === 'Revision'
-                          ? 'Perbaiki Revisi'
-                          : (status === 'submitted' || form?.status_laporan === 'Submitted' || form?.status_laporan === 'Approved')
+                        {isSubmitted
                           ? 'Lihat / Ekspor'
-                          : status === 'draft'
+                          : isDraft
                           ? 'Lanjut Isi Draft'
                           : 'Isi Sekarang'}
                       </span>
@@ -502,7 +469,7 @@ export default function DashboardOverview({ onSelectForm }) {
                     Total Rig Terdaftar
                   </p>
                   <h3 className="text-3xl font-black text-slate-900 dark:text-white mt-1">
-                    {overviewData.summary.total_rigs}
+                    {adminSummary.total_rigs ?? 0}
                   </h3>
                 </div>
                 <div className="p-2.5 rounded-xl bg-blue-50 text-blue-600 dark:bg-blue-950 dark:text-cyan-400">
@@ -510,7 +477,7 @@ export default function DashboardOverview({ onSelectForm }) {
                 </div>
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-3">
-                {overviewData.summary.total_rigs} Rig Operasional Aktif
+                {adminSummary.total_rigs ?? 0} Rig Operasional Aktif
               </p>
             </div>
 
@@ -522,7 +489,7 @@ export default function DashboardOverview({ onSelectForm }) {
                     Rig Lengkap 100%
                   </p>
                   <h3 className="text-3xl font-black text-emerald-600 dark:text-emerald-400 mt-1">
-                    {overviewData.summary.completed_rigs}
+                    {adminSummary.completed_rigs ?? 0}
                   </h3>
                 </div>
                 <div className="p-2.5 rounded-xl bg-emerald-50 text-emerald-600 dark:bg-emerald-950 dark:text-emerald-400">
@@ -530,7 +497,7 @@ export default function DashboardOverview({ onSelectForm }) {
                 </div>
               </div>
               <p className="text-[11px] text-slate-500 dark:text-slate-400 mt-3">
-                Telah mengisi 9 dari 9 form
+                Telah mengisi seluruh form
               </p>
             </div>
 
@@ -542,7 +509,7 @@ export default function DashboardOverview({ onSelectForm }) {
                     Ada Draft (Sedang Isi)
                   </p>
                   <h3 className="text-3xl font-black text-amber-600 dark:text-amber-400 mt-1">
-                    {overviewData.summary.in_progress_rigs ?? 0}
+                    {adminSummary.in_progress_rigs ?? 0}
                   </h3>
                 </div>
                 <div className="p-2.5 rounded-xl bg-amber-50 text-amber-600 dark:bg-amber-950 dark:text-amber-400">
@@ -562,7 +529,7 @@ export default function DashboardOverview({ onSelectForm }) {
                     Rig Belum Lengkap
                   </p>
                   <h3 className="text-3xl font-black text-rose-600 dark:text-rose-400 mt-1">
-                    {overviewData.summary.pending_rigs}
+                    {adminSummary.pending_rigs ?? 0}
                   </h3>
                 </div>
                 <div className="p-2.5 rounded-xl bg-rose-50 text-rose-600 dark:bg-rose-950 dark:text-rose-400">
@@ -582,7 +549,7 @@ export default function DashboardOverview({ onSelectForm }) {
                     Total Form Terkirim
                   </p>
                   <h3 className="text-3xl font-black text-slate-900 dark:text-white mt-1">
-                    {overviewData.summary.total_forms_submitted ?? overviewData.summary.total_forms_filled} <span className="text-sm text-slate-400 font-normal">/ {overviewData.summary.total_forms_expected}</span>
+                    {adminSummary.total_forms_submitted ?? adminSummary.total_forms_filled ?? 0} <span className="text-sm text-slate-400 font-normal">/ {adminSummary.total_forms_expected ?? 0}</span>
                   </h3>
                 </div>
                 <div className="p-2.5 rounded-xl bg-cyan-50 text-cyan-600 dark:bg-cyan-950 dark:text-cyan-400">
@@ -592,7 +559,7 @@ export default function DashboardOverview({ onSelectForm }) {
               <div className="w-full bg-slate-100 dark:bg-slate-800 rounded-full h-1.5 mt-3 overflow-hidden">
                 <div
                   className="bg-blue-600 h-full rounded-full"
-                  style={{ width: `${overviewData.summary.overall_percentage}%` }}
+                  style={{ width: `${adminSummary.overall_percentage ?? 0}%` }}
                 />
               </div>
             </div>
@@ -625,7 +592,7 @@ export default function DashboardOverview({ onSelectForm }) {
                     : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
                 }`}
               >
-                Semua ({overviewData.summary.total_rigs})
+                Semua ({adminSummary.total_rigs ?? 0})
               </button>
               <button
                 type="button"
@@ -636,7 +603,7 @@ export default function DashboardOverview({ onSelectForm }) {
                     : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
                 }`}
               >
-                ✓ Lengkap ({overviewData.summary.completed_rigs})
+                Lengkap ({adminSummary.completed_rigs ?? 0})
               </button>
               <button
                 type="button"
@@ -647,7 +614,7 @@ export default function DashboardOverview({ onSelectForm }) {
                     : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
                 }`}
               >
-                ⏳ Ada Draft ({overviewData.summary.in_progress_rigs ?? 0})
+                Ada Draft ({adminSummary.in_progress_rigs ?? 0})
               </button>
               <button
                 type="button"
@@ -658,7 +625,7 @@ export default function DashboardOverview({ onSelectForm }) {
                     : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
                 }`}
               >
-                ✗ Belum ({overviewData.summary.pending_rigs})
+                Belum Lengkap ({adminSummary.pending_rigs ?? 0})
               </button>
             </div>
           </div>
@@ -687,7 +654,7 @@ export default function DashboardOverview({ onSelectForm }) {
                       </div>
                     </div>
 
-                    {/* Badge Kelengkapan — 3 status */}
+                    {/* Badge Kelengkapan — 3 status (Hijau / Kuning / Merah) */}
                     <span className={`text-[10px] font-black px-2.5 py-1 rounded-full border ${
                       rig?.is_complete
                         ? 'bg-emerald-50 text-emerald-700 dark:bg-emerald-950/80 dark:text-emerald-300 border-emerald-200 dark:border-emerald-800'
@@ -695,8 +662,8 @@ export default function DashboardOverview({ onSelectForm }) {
                           ? 'bg-amber-50 text-amber-700 dark:bg-amber-950/80 dark:text-amber-300 border-amber-200 dark:border-amber-800'
                           : 'bg-rose-50 text-rose-700 dark:bg-rose-950/80 dark:text-rose-300 border-rose-200 dark:border-rose-800'
                     }`}>
-                      {rig?.submitted_count ?? rig?.filled_count ?? 0}/{rig?.total_forms ?? 9} ✓
-                      {(rig?.draft_count ?? 0) > 0 && ` · ${rig.draft_count}⏳`}
+                      {rig?.submitted_count ?? rig?.filled_count ?? 0}/{rig?.total_forms ?? 9} Selesai
+                      {(rig?.draft_count ?? 0) > 0 && ` · ${rig.draft_count} Draft`}
                     </span>
                   </div>
 
@@ -712,56 +679,59 @@ export default function DashboardOverview({ onSelectForm }) {
                     </div>
                   </div>
 
-                  {/* Daftar 9 Form Status Pills — 3 warna */}
+                  {/* Daftar 9 Form Status Pills — 3 warna (Merah, Kuning, Hijau) tanpa stiker/ikon */}
                   <div className="space-y-1.5 mt-3 pt-2 border-t border-slate-100 dark:border-slate-800">
                     {(rig?.forms || []).map((form) => {
-                      const Icon = iconMap[form?.form_id] || FileCheck2;
                       const fStatus = form?.status || (form?.is_filled ? 'submitted' : (form?.is_draft ? 'draft' : 'not_started'));
                       const statusLaporan = form?.status_laporan || (fStatus === 'submitted' ? 'Submitted' : 'Draft');
-                      const rowClass = statusLaporan === 'Revision'
-                        ? 'bg-orange-100 dark:bg-orange-950/60 hover:bg-orange-200/70 text-orange-800 dark:text-orange-200 border-2 border-orange-500 shadow-sm'
-                        : (statusLaporan === 'Approved' || statusLaporan === 'Submitted' || fStatus === 'submitted')
-                        ? 'bg-emerald-50/50 dark:bg-emerald-950/30 hover:bg-emerald-100/60 text-emerald-900 dark:text-emerald-200'
+                      const rowClass = (statusLaporan === 'Approved' || statusLaporan === 'Submitted' || fStatus === 'submitted')
+                        ? 'bg-emerald-50/60 dark:bg-emerald-950/30 hover:bg-emerald-100/60 text-emerald-900 dark:text-emerald-200 border border-emerald-200/60 dark:border-emerald-800/50'
                         : fStatus === 'draft'
-                        ? 'bg-amber-50/50 dark:bg-amber-950/30 hover:bg-amber-100/60 text-amber-900 dark:text-amber-200'
-                        : 'bg-slate-50 dark:bg-slate-950/60 hover:bg-rose-50/50 dark:hover:bg-rose-950/30 text-slate-600 dark:text-slate-400';
-                      const iconClass = statusLaporan === 'Revision'
-                        ? 'text-orange-600 dark:text-orange-400'
-                        : (statusLaporan === 'Approved' || statusLaporan === 'Submitted' || fStatus === 'submitted')
-                        ? 'text-emerald-600 dark:text-emerald-400'
-                        : fStatus === 'draft'
-                        ? 'text-amber-500 dark:text-amber-400'
-                        : 'text-slate-400';
+                        ? 'bg-amber-50/60 dark:bg-amber-950/30 hover:bg-amber-100/60 text-amber-900 dark:text-amber-200 border border-amber-200/60 dark:border-amber-800/50'
+                        : 'bg-red-50/40 dark:bg-red-950/20 hover:bg-red-100/50 text-slate-700 dark:text-slate-300 border border-red-200/40 dark:border-red-900/40';
+
                       return (
                         <div
                           key={form?.form_id}
-                          onClick={() => onSelectForm({ formKey: form?.form_id, rigName: rig?.rig_name, month: selectedMonth, year: selectedYear })}
+                          onClick={() => {
+                            const formCode = form?.form_code || form?.doc_no || form?.form_id;
+                            const isLegacy = isLegacyForm(formCode) || isLegacyForm(form?.form_id);
+                            const linkUrl = isLegacy
+                              ? `/inspeksi/legacy/${encodeURIComponent(formCode || form?.form_id)}`
+                              : `/inspeksi/dynamic/${encodeURIComponent(formCode)}`;
+
+                            onSelectForm({
+                              formKey: form?.form_id,
+                              formCode: formCode,
+                              isDynamic: !isLegacy,
+                              linkUrl,
+                              rigName: rig?.rig_name,
+                              month: selectedMonth,
+                              year: selectedYear
+                            });
+                          }}
                           className={`flex items-center justify-between p-2 rounded-xl text-xs transition cursor-pointer ${rowClass}`}
                           title={`Buka formulir ${form?.title || 'Inspeksi'} (${statusLaporan})`}
                         >
-                          <div className="flex items-center space-x-2 truncate pr-2">
-                            <Icon className={`w-3.5 h-3.5 flex-shrink-0 ${iconClass}`} />
-                            <span className={`truncate font-semibold ${statusLaporan === 'Revision' ? 'text-orange-800 dark:text-orange-200 font-bold' : ''}`}>{form?.title || 'Formulir HSE'}</span>
+                          <div className="truncate pr-2">
+                            <span className="truncate font-semibold text-xs">
+                              {form?.title || 'Formulir HSE'}
+                            </span>
                           </div>
 
                           <div className="flex items-center space-x-1.5 flex-shrink-0">
-                            {statusLaporan === 'Revision' ? (
-                              <span className="inline-flex items-center space-x-1 text-[10px] sm:text-xs font-bold text-white bg-orange-500 rounded-full border border-orange-600 px-2.5 sm:px-3 py-0.5 sm:py-1 animate-pulse shadow-md">
-                                <AlertTriangle className="w-3.5 h-3.5 text-white" />
-                                <span>Revisi</span>
-                              </span>
-                            ) : (statusLaporan === 'Approved' || fStatus === 'submitted' || statusLaporan === 'Submitted') ? (
-                              <span className="inline-flex items-center space-x-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-100/60 dark:bg-emerald-900/60 px-1.5 py-0.5 rounded">
+                            {(statusLaporan === 'Approved' || fStatus === 'submitted' || statusLaporan === 'Submitted') ? (
+                              <span className="inline-flex items-center space-x-1 text-[10px] font-bold text-emerald-700 dark:text-emerald-400 bg-emerald-100/70 dark:bg-emerald-950/80 px-2 py-0.5 rounded-md border border-emerald-200 dark:border-emerald-800">
                                 <CheckCircle2 className="w-3 h-3" />
                                 <span>{form?.last_submitted ? String(form.last_submitted).split('T')[0] : 'Selesai'}</span>
                               </span>
                             ) : fStatus === 'draft' ? (
-                              <span className="inline-flex items-center space-x-1 text-[10px] font-bold text-amber-600 dark:text-amber-400 bg-amber-100/50 dark:bg-amber-950/60 px-1.5 py-0.5 rounded">
+                              <span className="inline-flex items-center space-x-1 text-[10px] font-bold text-amber-700 dark:text-amber-400 bg-amber-100/70 dark:bg-amber-950/80 px-2 py-0.5 rounded-md border border-amber-200 dark:border-amber-800">
                                 <Clock className="w-3 h-3" />
                                 <span>Draft</span>
                               </span>
                             ) : (
-                              <span className="inline-flex items-center space-x-1 text-[10px] font-bold text-rose-600 dark:text-rose-400 bg-rose-100/50 dark:bg-rose-950/60 px-1.5 py-0.5 rounded">
+                              <span className="inline-flex items-center space-x-1 text-[10px] font-bold text-red-700 dark:text-red-400 bg-red-100/70 dark:bg-red-950/80 px-2 py-0.5 rounded-md border border-red-200 dark:border-red-800">
                                 <XCircle className="w-3 h-3" />
                                 <span>Belum</span>
                               </span>
@@ -777,12 +747,29 @@ export default function DashboardOverview({ onSelectForm }) {
                 <div className="mt-4 pt-3 border-t border-slate-100 dark:border-slate-800 flex justify-between items-center text-xs">
                   <span className="text-[11px] text-slate-500 font-medium">
                     {rig?.is_complete
-                      ? '✓ Semua form beres'
-                      : `${rig?.not_started_count ?? ((rig?.total_forms ?? 9) - (rig?.filled_count ?? 0))} form perlu diisi`}
+                      ? 'Semua form terisi lengkap'
+                      : `${rig?.not_started_count ?? ((rig?.total_forms ?? (overviewData?.form_definitions?.length || rig?.forms?.length || 0)) - (rig?.filled_count ?? 0))} form belum diisi`}
                   </span>
                   <button
                     type="button"
-                    onClick={() => onSelectForm({ formKey: 'apar', rigName: rig?.rig_name, month: selectedMonth, year: selectedYear })}
+                    onClick={() => {
+                      const targetForm = (rig?.forms && rig.forms.length > 0) ? rig.forms[0] : null;
+                      const formCode = targetForm?.form_code || targetForm?.doc_no || targetForm?.form_id || 'apar';
+                      const isLegacy = isLegacyForm(formCode) || isLegacyForm(targetForm?.form_id);
+                      const linkUrl = isLegacy
+                        ? `/inspeksi/legacy/${encodeURIComponent(formCode)}`
+                        : `/inspeksi/dynamic/${encodeURIComponent(formCode)}`;
+
+                      onSelectForm({
+                        formKey: targetForm?.form_id || 'apar',
+                        formCode: formCode,
+                        isDynamic: !isLegacy,
+                        linkUrl,
+                        rigName: rig?.rig_name,
+                        month: selectedMonth,
+                        year: selectedYear
+                      });
+                    }}
                     className="text-blue-600 dark:text-cyan-400 font-bold hover:underline flex items-center space-x-1"
                   >
                     <span>Buka Inspeksi</span>

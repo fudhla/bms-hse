@@ -140,6 +140,27 @@ html {
   background: rgba(100, 116, 139, 0.45);
 }
 
+/* Scrollbar khusus untuk tabel formulir yang butuh scroll horizontal */
+.table-scrollbar {
+  scrollbar-width: thin;
+  scrollbar-color: #94a3b8 #f1f5f9;
+}
+.table-scrollbar::-webkit-scrollbar {
+  height: 8px;
+  width: 8px;
+}
+.table-scrollbar::-webkit-scrollbar-track {
+  background: #f1f5f9;
+  border-radius: 4px;
+}
+.table-scrollbar::-webkit-scrollbar-thumb {
+  background: #94a3b8;
+  border-radius: 4px;
+}
+.table-scrollbar::-webkit-scrollbar-thumb:hover {
+  background: #64748b;
+}
+
 @media print {
   .no-print { display: none !important; }
   body { background: white !important; }
