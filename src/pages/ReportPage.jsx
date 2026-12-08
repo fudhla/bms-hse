@@ -103,7 +103,9 @@ export default function ReportPage() {
           rig_no: r,
           form_type: selectedForm === 'all' ? '9 Formulir HSE' : (FORM_LIST.find((f) => f.key === selectedForm)?.label || selectedForm),
           tanggal: `${selectedYear}-${selectedMonth.padStart(2, '0')}-01`,
-          lokasi: 'Rig Site Area',
+          last_inspection_date: '',
+          lokasi: '-',
+          status_rig: '-',
           status: 'submitted',
           hfo_name: 'HES Officer Rig',
           tool_pusher_name: 'Tool Pusher Rig',
@@ -239,10 +241,12 @@ export default function ReportPage() {
       const tableHead = [
         [
           { content: 'NO', styles: { halign: 'center', valign: 'middle' } },
-          { content: 'RIG NO', styles: { halign: 'center', valign: 'middle' } },
+          { content: 'RIG', styles: { halign: 'center', valign: 'middle' } },
           { content: 'FORMULIR INSPEKSI HSE', styles: { halign: 'center', valign: 'middle' } },
-          { content: 'TANGGAL', styles: { halign: 'center', valign: 'middle' } },
+          { content: 'TGL PERIKSA', styles: { halign: 'center', valign: 'middle' } },
+          { content: 'TGL TERAKHIR', styles: { halign: 'center', valign: 'middle' } },
           { content: 'LOKASI', styles: { halign: 'center', valign: 'middle' } },
+          { content: 'STATUS RIG', styles: { halign: 'center', valign: 'middle' } },
           { content: 'HES OFFICER (HFO)', styles: { halign: 'center', valign: 'middle' } },
           { content: 'TOOL PUSHER', styles: { halign: 'center', valign: 'middle' } },
           { content: 'STATUS DOKUMEN', styles: { halign: 'center', valign: 'middle' } },
@@ -251,27 +255,35 @@ export default function ReportPage() {
       ];
 
       const tableBody = inspectionsData.map((item, idx) => {
-        const hfoSigned = !!item.form_data?.signatures?.hfo?.image || !!item.signatures?.hfo?.image || !!item.form_data?.signatures?.wfo?.image || !!item.signatures?.wfo?.image;
-        const toolpushSigned = !!item.form_data?.signatures?.toolpush?.image || !!item.signatures?.toolpush?.image || !!item.form_data?.signatures?.derickman?.image || !!item.signatures?.derickman?.image;
+        const fd = item.form_data || {};
+        const fdMeta = fd.meta || {};
+        const sigs = fd.signatures || fdMeta.signatures || item.signatures || {};
+        const hfoSigned = !!sigs.hfo?.image || !!sigs.wfo?.image || !!fd.signatures?.hfo?.image || !!item.signatures?.hfo?.image;
+        const toolpushSigned = !!sigs.toolpush?.image || !!sigs.derickman?.image || !!fd.signatures?.toolpush?.image || !!item.signatures?.toolpush?.image;
         const statusText = item.status === 'submitted'
           ? 'SUBMITTED (LENGKAP)'
           : (item.status === 'draft' ? 'DRAFT' : 'TERJADWAL');
 
-        const hfoName = item.hfo_name || item.form_data?.hfo_name || item.form_data?.signatures?.hfo?.name || item.form_data?.signatures?.wfo?.name || 'HES Officer';
-        const toolpushName = item.tool_pusher_name || item.form_data?.tool_pusher_name || item.form_data?.signatures?.toolpush?.name || item.form_data?.signatures?.derickman?.name || 'Tool Pusher';
+        const hfoName = sigs.hfo?.name || sigs.wfo?.name || item.hfo_name || fd.hfo_name || fdMeta.inspectedBy || 'HES Officer';
+        const toolpushName = sigs.toolpush?.name || sigs.derickman?.name || item.tool_pusher_name || fd.tool_pusher_name || fdMeta.acknowledgedBy || 'Tool Pusher';
         const formTitle = item.form_type || item.form_code || selectedFormTitle;
         const tgl = item.tanggal ? formatDateDisplay(item.tanggal) : (item.created_at ? formatDateDisplay(item.created_at) : `${selectedYear}-${selectedMonth.padStart(2, '0')}-01`);
-        const lok = item.lokasi || item.form_data?.lokasi || 'Rig Site Area';
-        const rekomendasiText = item.rekomendasi || item.form_data?.rekomendasi || 'Peralatan keselamatan terdata dan memenuhi standar K3LL.';
+        const rawLastTgl = item.last_inspection_date || fd.last_inspection_date || fdMeta.lastInspectionDate || fdMeta.lastInspection || '';
+        const lastTgl = rawLastTgl ? formatDateDisplay(rawLastTgl) : '-';
+        const lok = item.lokasi || fd.lokasi || fdMeta.lokasi || '-';
+        const statusRigVal = item.status_rig || fd.status_rig || fdMeta.statusRig || fdMeta.status_rig || '-';
+        const rekomendasiText = item.rekomendasi || fd.rekomendasi || 'Peralatan keselamatan terdata dan memenuhi standar K3LL.';
 
         return [
           `${idx + 1}.`,
-          item.rig_no || 'Rig Unit',
+          item.rig_no || '-',
           formTitle,
           tgl,
+          lastTgl,
           lok,
-          `${hfoName}\n${hfoSigned ? '(✓ TTD Terverifikasi)' : '(Belum TTD)'}`,
-          `${toolpushName}\n${toolpushSigned ? '(✓ TTD Disetujui)' : '(Belum TTD)'}`,
+          statusRigVal,
+          `${hfoName}\n${hfoSigned ? '(TTD Terverifikasi)' : '(Belum TTD)'}`,
+          `${toolpushName}\n${toolpushSigned ? '(TTD Disetujui)' : '(Belum TTD)'}`,
           statusText,
           rekomendasiText
         ];
@@ -285,7 +297,7 @@ export default function ReportPage() {
         headStyles: {
           fillColor: [30, 41, 59],
           textColor: [255, 255, 255],
-          fontSize: 6.8,
+          fontSize: 6.5,
           fontStyle: 'bold',
           halign: 'center',
           valign: 'middle',
@@ -294,7 +306,7 @@ export default function ReportPage() {
           cellPadding: 1.5
         },
         bodyStyles: {
-          fontSize: 6.5,
+          fontSize: 6.3,
           textColor: [30, 41, 59],
           lineColor: [203, 213, 225],
           lineWidth: 0.1,
@@ -305,19 +317,21 @@ export default function ReportPage() {
           fillColor: [248, 250, 252]
         },
         columnStyles: {
-          0: { cellWidth: 10, halign: 'center' },
-          1: { cellWidth: 20, halign: 'center', fontStyle: 'bold' },
-          2: { cellWidth: 55, halign: 'left' },
-          3: { cellWidth: 22, halign: 'center' },
-          4: { cellWidth: 26, halign: 'left' },
-          5: { cellWidth: 34, halign: 'left' },
-          6: { cellWidth: 34, halign: 'left' },
-          7: { cellWidth: 30, halign: 'center', fontStyle: 'bold' },
-          8: { cellWidth: 46, halign: 'left' }
+          0: { cellWidth: 8, halign: 'center' },
+          1: { cellWidth: 17, halign: 'center', fontStyle: 'bold' },
+          2: { cellWidth: 42, halign: 'left' },
+          3: { cellWidth: 20, halign: 'center' },
+          4: { cellWidth: 20, halign: 'center' },
+          5: { cellWidth: 23, halign: 'left' },
+          6: { cellWidth: 17, halign: 'center' },
+          7: { cellWidth: 30, halign: 'left' },
+          8: { cellWidth: 30, halign: 'left' },
+          9: { cellWidth: 25, halign: 'center', fontStyle: 'bold' },
+          10: { cellWidth: 45, halign: 'left' }
         },
         margin: { left: margin, right: margin, bottom: 18 },
         didParseCell: (data) => {
-          if (data.section === 'body' && data.column.index === 7) {
+          if (data.section === 'body' && data.column.index === 9) {
             const raw = String(data.cell.raw || '');
             if (raw.includes('SUBMITTED')) {
               data.cell.styles.textColor = [5, 150, 105];
@@ -370,6 +384,8 @@ export default function ReportPage() {
 
       // Box Kanan: Diketahui & Disetujui
       const rightSigX = margin + sigBoxW + 8;
+      doc.setDrawColor(203, 213, 225);
+      doc.setFillColor(255, 255, 255);
       doc.rect(rightSigX, finalY, sigBoxW, sigBoxH, 'FD');
 
       doc.setFillColor(241, 245, 249);
@@ -460,7 +476,9 @@ export default function ReportPage() {
           rig_no: r,
           form_type: selectedForm === 'all' ? '9 Formulir HSE' : (FORM_LIST.find((f) => f.key === selectedForm)?.label || selectedForm),
           tanggal: `${selectedYear}-${selectedMonth.padStart(2, '0')}-01`,
-          lokasi: 'Rig Site Area',
+          last_inspection_date: '',
+          lokasi: '-',
+          status_rig: '-',
           status: 'submitted',
           hfo_name: 'HES Officer Rig',
           tool_pusher_name: 'Tool Pusher Rig',
@@ -469,7 +487,7 @@ export default function ReportPage() {
       }
 
       const filterLabel = `${isAllRigs ? `Semua Rig (${rigs.length} Rig)` : selectedRig} • ${getMonthName(selectedMonth)} ${selectedYear} • ${FORM_LIST.find((f) => f.key === selectedForm)?.label || 'Semua Formulir'}`;
-      await exportMonthlyRecapExcel(data, filterLabel);
+      await exportMonthlyRecapExcel(data, filterLabel, filename);
 
       setAlertSuccess(`File Spreadsheet Excel berhasil diekspor dan diunduh: "${filename}". Matriks data mencakup ${rigs.length} Rig PT. Besmindo.`);
     } catch (err) {

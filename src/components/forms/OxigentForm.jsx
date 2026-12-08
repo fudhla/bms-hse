@@ -5,6 +5,7 @@ import { useInspectionForm } from '../../hooks/useInspectionForm';
 import { generateOxigentPDF, generateOxigentExcel } from '../../utils/exportUtils';
 import FormActionHeader from './FormActionHeader';
 import FormSubmitFooter from './FormSubmitFooter';
+import FormHeaderMetadata from './FormHeaderMetadata';
 import DigitalSignatureSection from './DigitalSignatureSection';
 import { isOxigentRowDamaged } from '../../utils/formValidationUtils';
 
@@ -31,6 +32,8 @@ export default function OxigentForm({ onBack, currentUser, overrideRigNo = null,
   const [meta, setMeta] = useState({
     inspectionDate: new Date().toISOString().split('T')[0],
     lastInspectionDate: '',
+    lokasi: '',
+    statusRig: '',
     rigNo: overrideRigNo || (isKaryawan && assignedRig ? assignedRig : ''),
     hesFieldOfficer: '',
     toolPusher: '',
@@ -40,11 +43,9 @@ export default function OxigentForm({ onBack, currentUser, overrideRigNo = null,
 
   // Sinkronisasi rigNo: URL override > assigned rig
   useEffect(() => {
-    if (overrideRigNo) {
-      setMeta(prev => ({ ...prev, rigNo: overrideRigNo }));
-    } else if (isKaryawan && assignedRig) {
-      setMeta(prev => ({ ...prev, rigNo: assignedRig }));
-    }
+    const targetRig = overrideRigNo || (isKaryawan && assignedRig ? assignedRig : '');
+    if (!targetRig) return;
+    setMeta(prev => (prev.rigNo === targetRig ? prev : { ...prev, rigNo: targetRig }));
   }, [overrideRigNo, isKaryawan, assignedRig]);
 
   // Baris Tabel (Inisialisasi 3 baris awal)
@@ -63,10 +64,15 @@ export default function OxigentForm({ onBack, currentUser, overrideRigNo = null,
     isAdmin,
     adminEditMode,
     submitting,
+    savingDraft,
+    isDirty,
     saveState,
+    headerErrors,
     message,
     validateBeforeSubmit,
     handleFinalSubmit,
+    handleBack,
+    saveDraftImmediately,
     handleAdminStartEdit,
     handleAdminCancelEdit,
     handleAdminSaveEdit,
@@ -79,6 +85,7 @@ export default function OxigentForm({ onBack, currentUser, overrideRigNo = null,
     overrideRigNo,
     viewMonth,
     viewYear,
+    onBack,
     meta: { ...meta, hfoName: meta.hesFieldOfficer, toolPusherName: meta.toolPusher },
     setMeta: (updater) => {
       setMeta(prev => {
@@ -170,11 +177,11 @@ export default function OxigentForm({ onBack, currentUser, overrideRigNo = null,
   };
 
   return (
-    <div className="form-sheet rounded-xl border border-slate-300 shadow-md p-4 sm:p-6 max-w-[1200px] mx-auto text-xs font-sans">
+    <div className="form-sheet rounded-xl border border-slate-300 shadow-md p-3 sm:p-4 w-full max-w-none text-xs font-sans">
       {/* Bar Tombol Kontrol Header & Auto-Save / Export */}
       <FormActionHeader
         title="Oxygen Inspection"
-        onBack={onBack}
+        onBack={handleBack}
         docNo="BMSD/47/FO/HSE/08/21"
         status={status}
         saveState={saveState}
@@ -189,6 +196,8 @@ export default function OxigentForm({ onBack, currentUser, overrideRigNo = null,
         onCancelAdminEdit={handleAdminCancelEdit}
         onSaveAdminEdit={handleAdminSaveEdit}
         submitting={submitting}
+        isDirty={isDirty}
+        savingDraft={savingDraft}
       />
 
       {/* Alert Status */}
@@ -240,11 +249,16 @@ export default function OxigentForm({ onBack, currentUser, overrideRigNo = null,
             </div>
           </div>
 
-          {/* Sub Header (Inspection date, Last Inspection Date, Rig No) */}
-          <div className="border-t-2 border-slate-800 p-4 sm:p-5 bg-white space-y-2.5 text-xs">
+          {/* Sub Header (2 Kolom Simetris Sesuai Standar K3) */}
+          <FormHeaderMetadata
+            meta={meta}
+            onMetaChange={handleMetaChange}
+            isLocked={isLocked}
+            errors={headerErrors}
+          >
             {/* Baris 1: Inspection date / tanggal pemeriksaan */}
-            <div className="flex items-center space-x-2 max-w-2xl">
-              <label className="w-[280px] sm:w-[320px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
+            <div className="flex items-center space-x-2">
+              <label className="w-[140px] sm:w-[160px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
                 Inspection date / tanggal pemeriksaan
               </label>
               <span className="font-normal text-slate-700 flex-shrink-0">:</span>
@@ -260,8 +274,8 @@ export default function OxigentForm({ onBack, currentUser, overrideRigNo = null,
             </div>
 
             {/* Baris 2: Last Inspection Date / Tanggal Pemeriksaan Terakhir */}
-            <div className="flex items-center space-x-2 max-w-2xl">
-              <label className="w-[280px] sm:w-[320px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
+            <div className="flex items-center space-x-2">
+              <label className="w-[140px] sm:w-[160px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0 leading-tight">
                 Last Inspection Date / Tanggal Pemeriksaan Terakhir <span className="text-rose-500 font-bold">*</span>
               </label>
               <span className="font-normal text-slate-700 flex-shrink-0">:</span>
@@ -278,8 +292,8 @@ export default function OxigentForm({ onBack, currentUser, overrideRigNo = null,
             </div>
 
             {/* Baris 3: Rig No */}
-            <div className="flex items-center space-x-2 max-w-2xl">
-              <label className="w-[280px] sm:w-[320px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
+            <div className="flex items-center space-x-2">
+              <label className="w-[140px] sm:w-[160px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
                 Rig No
               </label>
               <span className="font-normal text-slate-700 flex-shrink-0">:</span>
@@ -296,43 +310,57 @@ export default function OxigentForm({ onBack, currentUser, overrideRigNo = null,
                 required
               />
             </div>
-          </div>
+          </FormHeaderMetadata>
         </div>
 
         {/* TABEL PEMERIKSAAN OKSIGEN */}
         <div className="overflow-x-auto border-2 border-slate-800 pointer-events-auto table-scrollbar">
-          <table className="w-full border-collapse text-[10px] text-slate-900 min-w-[950px]">
+          <table className="w-full table-fixed border-collapse text-[10px] text-slate-900">
+            <colgroup>
+              <col className="w-[32px]" />
+              <col className="w-[18.5%]" />
+              <col className="w-[14.5%]" />
+              <col className="w-[8.5%]" />
+              <col className="w-[8.5%]" />
+              <col className="w-[8.5%]" />
+              <col className="w-[8.5%]" />
+              <col className="w-[8.5%]" />
+              <col />
+              {!isLocked && <col className="w-[62px]" />}
+            </colgroup>
             <thead>
-              <tr className="bg-slate-300 font-bold text-center border-b-2 border-slate-800 uppercase">
-                <th rowSpan="2" className="border-r border-slate-800 p-2 w-8">No</th>
-                <th rowSpan="2" className="border-r border-slate-800 p-2 min-w-[150px]">MERK, TYPE / SERIAL NO</th>
-                <th rowSpan="2" className="border-r border-slate-800 p-2 min-w-[120px]">PENEMPATAN</th>
-                <th colSpan={5} className="border-r border-slate-800 p-1 text-base tracking-widest bg-slate-400">
+              <tr className="bg-slate-300 font-bold text-center border-b-2 border-slate-800 uppercase text-[10px] xl:text-[11px]">
+                <th rowSpan="2" className="border-r border-slate-800 p-1 whitespace-nowrap">No</th>
+                <th rowSpan="2" className="border-r border-slate-800 p-1.5 whitespace-normal break-normal leading-tight">MERK, TYPE / SERIAL NO</th>
+                <th rowSpan="2" className="border-r border-slate-800 p-1.5 whitespace-normal break-normal leading-tight">PENEMPATAN</th>
+                <th colSpan={5} className="border-r border-slate-800 p-1 text-sm tracking-widest bg-slate-400">
                   CONDITION
                 </th>
-                <th rowSpan="2" className="p-2 min-w-[140px]">REKOMENDASI</th>
-                <th rowSpan="2" className="p-1 w-8 bg-slate-200">Action</th>
+                <th rowSpan="2" className={`${!isLocked ? 'border-r border-slate-800 ' : ''}p-1.5 whitespace-normal break-normal leading-tight`}>REKOMENDASI</th>
+                {!isLocked && (
+                  <th rowSpan="2" className="p-1.5 bg-slate-200 whitespace-nowrap text-center align-middle">ACTION</th>
+                )}
               </tr>
-              <tr className="bg-slate-200 font-bold text-center border-b-2 border-slate-800 text-[10px]">
+              <tr className="bg-slate-200 font-bold text-center border-b-2 border-slate-800 text-[9px] xl:text-[10px]">
                 {/* Pressure Volume */}
-                <th className="border-r border-slate-800 p-2">
+                <th className="border-r border-slate-800 p-1.5 whitespace-normal break-normal leading-tight">
                   PRESSURE VOLUME (Psi)
                 </th>
                 {/* Regulator */}
-                <th className="border-r border-slate-800 p-2">
+                <th className="border-r border-slate-800 p-1.5 whitespace-normal break-normal leading-tight">
                   REGULATOR
                 </th>
                 {/* Hydro Test */}
-                <th className="border-r border-slate-800 p-2">
+                <th className="border-r border-slate-800 p-1.5 whitespace-normal break-normal leading-tight">
                   HYDRO TEST
                 </th>
                 {/* Tabung */}
-                <th className="border-r border-slate-800 p-2">
+                <th className="border-r border-slate-800 p-1.5 whitespace-normal break-normal leading-tight">
                   TABUNG
                 </th>
                 {/* Valve & Connection */}
-                <th className="border-r border-slate-800 p-2">
-                  VALVE & connection
+                <th className="border-r border-slate-800 p-1.5 whitespace-normal break-normal leading-tight">
+                  VALVE &amp; connection
                 </th>
               </tr>
             </thead>
@@ -475,7 +503,7 @@ export default function OxigentForm({ onBack, currentUser, overrideRigNo = null,
                   </td>
 
                   {/* Rekomendasi */}
-                  <td className="border-r border-slate-800 p-1">
+                  <td className={`${!isLocked ? 'border-r border-slate-800 ' : ''}p-1`}>
                     {(() => {
                       const isDamaged = isOxigentRowDamaged(row);
                       const isMissing = isDamaged && !row.rekomendasi?.trim();
@@ -485,7 +513,9 @@ export default function OxigentForm({ onBack, currentUser, overrideRigNo = null,
                             type="text"
                             value={row.rekomendasi}
                             onChange={(e) => handleItemChange(index, 'rekomendasi', e.target.value)}
-                            placeholder={isDamaged ? "Wajib isi catatan..." : "Catatan / tindakan..."}
+                            readOnly={isLocked}
+                            disabled={isLocked}
+                            placeholder={isDamaged ? "Wajib isi catatan..." : (isLocked ? "" : "Catatan / tindakan...")}
                             className={`w-full bg-transparent border-b focus:outline-none transition-colors ${
                               isMissing
                                 ? 'border-red-500 bg-red-50/50 text-red-900 placeholder-red-400 font-medium'
@@ -503,16 +533,20 @@ export default function OxigentForm({ onBack, currentUser, overrideRigNo = null,
                   </td>
 
                   {/* Action Remove */}
-                  <td className="p-1 text-center bg-slate-50">
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveRow(index)}
-                      className="text-rose-500 hover:text-rose-700 p-1 transition"
-                      title="Hapus Baris"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </td>
+                  {!isLocked && (
+                    <td className="p-1 text-center align-middle bg-slate-50">
+                      {items.length > 1 && (
+                        <button
+                          type="button"
+                          onClick={() => handleRemoveRow(index)}
+                          className="inline-flex items-center justify-center text-rose-500 hover:text-rose-700 p-1 transition cursor-pointer"
+                          title="Hapus Baris"
+                        >
+                          <Trash2 className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -520,16 +554,18 @@ export default function OxigentForm({ onBack, currentUser, overrideRigNo = null,
         </div>
 
         {/* Tombol Tambah Baris */}
-        <div className="flex justify-start">
-          <button
-            type="button"
-            onClick={handleAddRow}
-            className="flex items-center space-x-1 px-3 py-1.5 bg-blue-50 text-blue-700 border border-blue-200 rounded-lg font-bold hover:bg-blue-100 transition"
-          >
-            <Plus className="w-4 h-4" />
-            <span>Tambah Tabung Oksigen</span>
-          </button>
-        </div>
+        {!isLocked && (
+          <div className="flex justify-start">
+            <button
+              type="button"
+              onClick={handleAddRow}
+              className="mt-3 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-blue-200 bg-white hover:bg-blue-50 text-blue-600 text-xs font-semibold shadow-2xs transition-colors cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Tambah Tabung Oksigen</span>
+            </button>
+          </div>
+        )}
         </div>
 
         {/* Tanda Tangan Digital 2 Pihak (HFO & TOOLPUSHER) */}
@@ -549,11 +585,14 @@ export default function OxigentForm({ onBack, currentUser, overrideRigNo = null,
 
         {/* Action Buttons & Status Footer */}
         <FormSubmitFooter
-          onBack={onBack}
+          onBack={handleBack}
           onSubmitFinal={handleFinalSubmit}
+          onSaveDraft={saveDraftImmediately}
           onValidate={validateBeforeSubmit}
           meta={meta}
           submitting={submitting}
+          savingDraft={savingDraft}
+          isDirty={isDirty}
           isLocked={isLocked}
           isAdmin={isAdmin}
           adminEditMode={adminEditMode}
@@ -564,6 +603,7 @@ export default function OxigentForm({ onBack, currentUser, overrideRigNo = null,
           onExportExcel={handleExportOxigentExcel}
           saveState={saveState}
           recordId={recordId}
+          errorMessage={message?.type === 'error' ? message.text : ''}
         />
       </form>
     </div>

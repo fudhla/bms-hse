@@ -150,10 +150,18 @@ export default function Sidebar({
 
   useEffect(() => {
     let isMounted = true;
+    setAlertBadgeCount(0);
+    setRigAlertCount(0);
+
     const fetchBadge = async () => {
       try {
+        const authToken = typeof window !== 'undefined' ? localStorage.getItem('bms_token') : null;
+        const headers = authToken ? { 'Authorization': `Bearer ${authToken}` } : {};
         if (isAdmin) {
-          const res = await fetch('http://localhost:5000/api/inspections/alerts');
+          const res = await fetch('http://localhost:5000/api/inspections/alerts', {
+            cache: 'no-store',
+            headers
+          });
           if (res.ok) {
             const json = await res.json();
             if (isMounted) {
@@ -162,7 +170,10 @@ export default function Sidebar({
             }
           }
         } else if (user?.rig_name) {
-          const res = await fetch(`http://localhost:5000/api/inspections/alerts?rig_no=${encodeURIComponent(user.rig_name)}`);
+          const res = await fetch(`http://localhost:5000/api/inspections/alerts?rig_no=${encodeURIComponent(user.rig_name)}`, {
+            cache: 'no-store',
+            headers
+          });
           if (res.ok) {
             const json = await res.json();
             if (isMounted) {
@@ -176,11 +187,18 @@ export default function Sidebar({
       }
     };
     fetchBadge();
+
+    const handleRealtimeSync = () => fetchBadge();
+    window.addEventListener('bms:data-updated', handleRealtimeSync);
+    window.addEventListener('bms:auth-changed', handleRealtimeSync);
+
     // Polling badge unread alert setiap 1 menit (60000 ms) agar aman dan tidak membebani database
     const interval = setInterval(fetchBadge, 60000);
     return () => {
       isMounted = false;
       clearInterval(interval);
+      window.removeEventListener('bms:data-updated', handleRealtimeSync);
+      window.removeEventListener('bms:auth-changed', handleRealtimeSync);
     };
   }, [isAdmin, user?.rig_name]);
 

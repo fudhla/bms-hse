@@ -5,6 +5,7 @@ import { useInspectionForm } from '../../hooks/useInspectionForm';
 import { generateStretcherPDF, generateStretcherExcel } from '../../utils/exportUtils';
 import FormActionHeader from './FormActionHeader';
 import FormSubmitFooter from './FormSubmitFooter';
+import FormHeaderMetadata from './FormHeaderMetadata';
 import DigitalSignatureSection from './DigitalSignatureSection';
 import { isStatusDamaged } from '../../utils/formValidationUtils';
 
@@ -29,6 +30,8 @@ export default function StretcherForm({ onBack, currentUser, overrideRigNo = nul
   // Metadata Utama
   const [meta, setMeta] = useState({
     rigNo: overrideRigNo || (isKaryawan && assignedRig ? assignedRig : ''),
+    lokasi: '',
+    statusRig: '',
     rigLocation: '',
     inspectionDate: new Date().toISOString().split('T')[0],
     lastInspectionDate: '',
@@ -41,11 +44,9 @@ export default function StretcherForm({ onBack, currentUser, overrideRigNo = nul
 
   // Sinkronisasi rigNo: URL override > assigned rig
   useEffect(() => {
-    if (overrideRigNo) {
-      setMeta(prev => ({ ...prev, rigNo: overrideRigNo }));
-    } else if (isKaryawan && assignedRig) {
-      setMeta(prev => ({ ...prev, rigNo: assignedRig }));
-    }
+    const targetRig = overrideRigNo || (isKaryawan && assignedRig ? assignedRig : '');
+    if (!targetRig) return;
+    setMeta(prev => (prev.rigNo === targetRig ? prev : { ...prev, rigNo: targetRig }));
   }, [overrideRigNo, isKaryawan, assignedRig]);
 
   const [items, setItems] = useState(INITIAL_CHECKLIST);
@@ -59,10 +60,15 @@ export default function StretcherForm({ onBack, currentUser, overrideRigNo = nul
     isAdmin,
     adminEditMode,
     submitting,
+    savingDraft,
+    isDirty,
     saveState,
+    headerErrors,
     message,
     validateBeforeSubmit,
     handleFinalSubmit,
+    handleBack,
+    saveDraftImmediately,
     handleAdminStartEdit,
     handleAdminCancelEdit,
     handleAdminSaveEdit,
@@ -75,13 +81,16 @@ export default function StretcherForm({ onBack, currentUser, overrideRigNo = nul
     overrideRigNo,
     viewMonth,
     viewYear,
-    meta: { ...meta, lokasi: meta.rigLocation, hfoName: meta.hesOfficerName, toolPusherName: meta.hesCoordinatorName },
+    onBack,
+    meta: { ...meta, lokasi: meta.lokasi || meta.rigLocation, hfoName: meta.hesOfficerName, toolPusherName: meta.hesCoordinatorName },
     setMeta: (updater) => {
       setMeta(prev => {
         const next = typeof updater === 'function' ? updater(prev) : updater;
+        const syncLoc = next.lokasi || next.rigLocation || '';
         return {
           ...next,
-          rigLocation: next.lokasi || next.rigLocation,
+          lokasi: syncLoc,
+          rigLocation: syncLoc,
           hesOfficerName: next.hfoName || next.hesOfficerName,
           hesCoordinatorName: next.toolPusherName || next.hesCoordinatorName
         };
@@ -111,7 +120,13 @@ export default function StretcherForm({ onBack, currentUser, overrideRigNo = nul
 
   const handleMetaChange = (e) => {
     if (isLocked) return;
-    setMeta({ ...meta, [e.target.name]: e.target.value });
+    const { name, value } = e.target;
+    setMeta(prev => ({
+      ...prev,
+      [name]: value,
+      ...(name === 'lokasi' ? { rigLocation: value } : {}),
+      ...(name === 'rigLocation' ? { lokasi: value } : {}),
+    }));
   };
 
   const handleItemConditionChange = (id, value) => {
@@ -155,11 +170,11 @@ export default function StretcherForm({ onBack, currentUser, overrideRigNo = nul
   };
 
   return (
-    <div className="form-sheet rounded-xl border border-slate-300 shadow-md p-4 sm:p-6 max-w-[1200px] mx-auto text-xs font-sans">
+    <div className="form-sheet rounded-xl border border-slate-300 shadow-md p-3 sm:p-4 w-full max-w-none text-xs font-sans">
       {/* Header Bar Kontrol & Auto-Save / Export */}
       <FormActionHeader
         title="Stretcher Inspection"
-        onBack={onBack}
+        onBack={handleBack}
         docNo="BMSD/45/FO/HSE/06/20"
         status={status}
         saveState={saveState}
@@ -174,6 +189,8 @@ export default function StretcherForm({ onBack, currentUser, overrideRigNo = nul
         onCancelAdminEdit={handleAdminCancelEdit}
         onSaveAdminEdit={handleAdminSaveEdit}
         submitting={submitting}
+        isDirty={isDirty}
+        savingDraft={savingDraft}
       />
 
       {/* Alert Status */}
@@ -225,11 +242,16 @@ export default function StretcherForm({ onBack, currentUser, overrideRigNo = nul
             </div>
           </div>
 
-          {/* Sub Header Information */}
-          <div className="border-t-2 border-slate-800 p-4 sm:p-5 bg-white space-y-2.5 text-xs">
+          {/* Sub Header Information (2 Kolom Simetris Sesuai Standar K3) */}
+          <FormHeaderMetadata
+            meta={meta}
+            onMetaChange={handleMetaChange}
+            isLocked={isLocked}
+            errors={headerErrors}
+          >
             {/* Baris 1: Rig No */}
-            <div className="flex items-center space-x-2 max-w-2xl">
-              <label className="w-[240px] sm:w-[280px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
+            <div className="flex items-center space-x-2">
+              <label className="w-[140px] sm:w-[160px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
                 Rig No
               </label>
               <span className="font-normal text-slate-700 flex-shrink-0">:</span>
@@ -247,28 +269,10 @@ export default function StretcherForm({ onBack, currentUser, overrideRigNo = nul
               />
             </div>
 
-            {/* Baris 2: Rig Location */}
-            <div className="flex items-center space-x-2 max-w-2xl">
-              <label className="w-[240px] sm:w-[280px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
-                Rig Location
-              </label>
-              <span className="font-normal text-slate-700 flex-shrink-0">:</span>
-              <input
-                type="text"
-                name="rigLocation"
-                value={meta.rigLocation}
-                onChange={handleMetaChange}
-                readOnly={isLocked}
-                placeholder="Lokasi Rig"
-                className="flex-1 bg-transparent border-b border-slate-800 rounded-none px-1 py-0.5 text-xs font-semibold text-slate-900 focus:outline-none focus:border-blue-600 transition-colors"
-                required
-              />
-            </div>
-
-            {/* Baris 3: Date of inspection */}
-            <div className="flex items-center space-x-2 max-w-2xl">
-              <label className="w-[240px] sm:w-[280px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
-                Date of inspection
+            {/* Baris 2: Date of inspection */}
+            <div className="flex items-center space-x-2">
+              <label className="w-[140px] sm:w-[160px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
+                Date of inspection / Tgl Pemeriksaan
               </label>
               <span className="font-normal text-slate-700 flex-shrink-0">:</span>
               <input
@@ -282,9 +286,9 @@ export default function StretcherForm({ onBack, currentUser, overrideRigNo = nul
               />
             </div>
 
-            {/* Baris 4: Last Inspection Date */}
-            <div className="flex items-center space-x-2 max-w-2xl">
-              <label className="w-[240px] sm:w-[280px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
+            {/* Baris 3: Last Inspection Date */}
+            <div className="flex items-center space-x-2">
+              <label className="w-[140px] sm:w-[160px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0 leading-tight">
                 Last Inspection Date <span className="text-rose-500 font-bold">*</span>
               </label>
               <span className="font-normal text-slate-700 flex-shrink-0">:</span>
@@ -299,22 +303,29 @@ export default function StretcherForm({ onBack, currentUser, overrideRigNo = nul
                 required
               />
             </div>
-          </div>
+          </FormHeaderMetadata>
         </div>
 
         {/* TABEL CHECKLIST ITEM */}
         <div className="overflow-x-auto border-2 border-slate-800 pointer-events-auto table-scrollbar">
-          <table className="w-full border-collapse text-[11px] text-slate-900 min-w-[700px]">
+          <table className="w-full table-fixed border-collapse text-[11px] text-slate-900">
+            <colgroup>
+              <col className="w-[38px]" />
+              <col className="w-[46%]" />
+              <col className="w-[64px]" />
+              <col className="w-[64px]" />
+              <col />
+            </colgroup>
             <thead>
               <tr className="bg-slate-200 font-bold text-center border-b-2 border-slate-800">
-                <th rowSpan={2} className="border-r border-slate-800 p-2 w-10">No</th>
-                <th rowSpan={2} className="border-r border-slate-800 p-2 text-left">Item Checklist / Item Pemeriksaan</th>
-                <th colSpan={2} className="border-r border-slate-800 p-1 w-44">Condition / Kondisi</th>
-                <th rowSpan={2} className="p-2 w-52">Remarks / Keterangan</th>
+                <th rowSpan={2} className="border-r border-slate-800 p-1.5 whitespace-normal break-words leading-tight">No</th>
+                <th rowSpan={2} className="border-r border-slate-800 p-1.5 text-left whitespace-normal break-words leading-tight">Item Checklist / Item Pemeriksaan</th>
+                <th colSpan={2} className="border-r border-slate-800 p-1 whitespace-normal break-words leading-tight">Condition / Kondisi</th>
+                <th rowSpan={2} className="p-1.5 whitespace-normal break-words leading-tight">Remarks / Keterangan</th>
               </tr>
               <tr className="bg-slate-100 font-bold text-center border-b-2 border-slate-800 text-[10px]">
-                <th className="border-r border-slate-400 p-1 w-22 bg-emerald-50 text-emerald-700 font-black text-sm" title="Good / Ceklis">✓</th>
-                <th className="border-r border-slate-800 p-1 w-22 bg-rose-50 text-rose-700 font-black text-sm" title="Bad / Silang">✗</th>
+                <th className="border-r border-slate-400 p-1 bg-emerald-50 text-emerald-700 font-black text-sm" title="Good / Ceklis">✓</th>
+                <th className="border-r border-slate-800 p-1 bg-rose-50 text-rose-700 font-black text-sm" title="Bad / Silang">✗</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800 font-medium">
@@ -398,11 +409,14 @@ export default function StretcherForm({ onBack, currentUser, overrideRigNo = nul
 
         {/* Action Buttons & Status Footer */}
         <FormSubmitFooter
-          onBack={onBack}
+          onBack={handleBack}
           onSubmitFinal={handleFinalSubmit}
+          onSaveDraft={saveDraftImmediately}
           onValidate={validateBeforeSubmit}
           meta={meta}
           submitting={submitting}
+          savingDraft={savingDraft}
+          isDirty={isDirty}
           isLocked={isLocked}
           isAdmin={isAdmin}
           adminEditMode={adminEditMode}
@@ -413,6 +427,7 @@ export default function StretcherForm({ onBack, currentUser, overrideRigNo = nul
           onExportExcel={handleExportStretcherExcel}
           saveState={saveState}
           recordId={recordId}
+          errorMessage={message?.type === 'error' ? message.text : ''}
         />
       </form>
     </div>

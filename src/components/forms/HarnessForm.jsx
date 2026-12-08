@@ -14,6 +14,7 @@ import { useAuth } from '../../context/AuthContext';
 import { generateHarnessPDF, generateHarnessExcel } from '../../utils/exportUtils';
 import FormActionHeader from './FormActionHeader';
 import FormSubmitFooter from './FormSubmitFooter';
+import FormHeaderMetadata from './FormHeaderMetadata';
 import DigitalSignatureSection, { HARNESS_SIGNATURE_ROLES } from './DigitalSignatureSection';
 import { isHarnessUnitDamaged } from '../../utils/formValidationUtils';
 
@@ -147,6 +148,8 @@ export default function HarnessForm({ onBack, currentUser, overrideRigNo = null,
     rigNo: overrideRigNo || (isKaryawan && assignedRig ? assignedRig : ''),
     tanggal: new Date().toISOString().split('T')[0],
     lastInspectionDate: '',
+    lokasi: '',
+    statusRig: '',
     jenisAlat: 'Full Body Harnesses',
     derrickmanName: '',
     toolPusherName: '',
@@ -181,11 +184,9 @@ export default function HarnessForm({ onBack, currentUser, overrideRigNo = null,
 
   // Sinkronisasi rigNo: URL override > assigned rig
   useEffect(() => {
-    if (overrideRigNo) {
-      setMeta(prev => ({ ...prev, rigNo: overrideRigNo }));
-    } else if (isKaryawan && assignedRig) {
-      setMeta(prev => ({ ...prev, rigNo: assignedRig }));
-    }
+    const targetRig = overrideRigNo || (isKaryawan && assignedRig ? assignedRig : '');
+    if (!targetRig) return;
+    setMeta(prev => (prev.rigNo === targetRig ? prev : { ...prev, rigNo: targetRig }));
   }, [overrideRigNo, isKaryawan, assignedRig]);
 
   // State Unit (S/N) - Inisialisasi 2 unit inspeksi awal agar pas di layar tanpa horizontal scrollbar
@@ -203,10 +204,15 @@ export default function HarnessForm({ onBack, currentUser, overrideRigNo = null,
     isAdmin,
     adminEditMode,
     submitting,
+    savingDraft,
+    isDirty,
     saveState,
+    headerErrors,
     message,
     validateBeforeSubmit,
     handleFinalSubmit,
+    handleBack,
+    saveDraftImmediately,
     handleAdminStartEdit,
     handleAdminCancelEdit,
     handleAdminSaveEdit,
@@ -221,6 +227,7 @@ export default function HarnessForm({ onBack, currentUser, overrideRigNo = null,
     overrideRigNo,
     viewMonth,
     viewYear,
+    onBack,
     meta: { 
       ...meta, 
       hfoName: meta.wsrName || meta.hfoName, 
@@ -256,8 +263,9 @@ export default function HarnessForm({ onBack, currentUser, overrideRigNo = null,
         ...buildExportPayload(),
         component_photos: photos,
         componentPhotos: photos,
-        hfo_name: meta.wsrName || meta.hfoName || meta.signatures?.hfo?.name || meta.signatures?.wfo?.name,
-        derrickman_name: meta.derrickmanName || meta.userName || meta.signatures?.derickman?.name || meta.signatures?.toolpush?.name
+        hfo_name: meta.wsrName || meta.hfoName || meta.derrickmanName || meta.signatures?.hfo?.name || meta.signatures?.wfo?.name,
+        derrickman_name: meta.derrickmanName || meta.signatures?.hfo?.name || meta.wsrName,
+        tool_pusher_name: meta.toolPusherName || meta.signatures?.toolpush?.name || meta.signatures?.derickman?.name
       };
       await generateHarnessPDF(payload);
     } catch (err) {
@@ -281,11 +289,20 @@ export default function HarnessForm({ onBack, currentUser, overrideRigNo = null,
 
   // Restore foto komponen dari database saat data awal selesai dimuat
   useEffect(() => {
-    if (initialLoaded && initialData) {
-      const savedPhotos = initialData.form_data?.component_photos || initialData.form_data?.componentPhotos || initialData.form_data?.user_uploads;
+    if (!initialLoaded) return;
+    if (initialData) {
+      const savedPhotos = initialData.form_data?.user_uploads || initialData.form_data?.component_photos || initialData.form_data?.componentPhotos;
       if (savedPhotos && typeof savedPhotos === 'object') {
-        setUserUploads(savedPhotos);
+        const customOnly = {};
+        Object.entries(savedPhotos).forEach(([k, v]) => {
+          if (v && v !== defaultHarnessImages[k]) {
+            customOnly[k] = v;
+          }
+        });
+        setUserUploads(customOnly);
       }
+    } else {
+      setUserUploads({});
     }
   }, [initialLoaded, initialData]);
 
@@ -390,14 +407,25 @@ export default function HarnessForm({ onBack, currentUser, overrideRigNo = null,
     if (isLocked) return;
     setMeta(prev => {
       const currentSignatures = prev.signatures || {};
+      const nextSignatures = { ...currentSignatures };
+
+      if (!sigData) {
+        delete nextSignatures[roleKey];
+        if (roleKey === 'toolpush') delete nextSignatures.derickman;
+        if (roleKey === 'hfo') delete nextSignatures.wfo;
+        return {
+          ...prev,
+          signatures: nextSignatures
+        };
+      }
+
       const currentSigForRole = currentSignatures[roleKey] || {};
-      
       return {
         ...prev,
-        ...(roleKey === 'hfo' && sigData.name ? { wsrName: sigData.name, hfoName: sigData.name } : {}),
-        ...(roleKey === 'derickman' && sigData.name ? { derrickmanName: sigData.name } : {}),
+        ...(roleKey === 'hfo' && sigData.name ? { wsrName: sigData.name, hfoName: sigData.name, derrickmanName: sigData.name } : {}),
+        ...((roleKey === 'toolpush' || roleKey === 'derickman') && sigData.name ? { toolPusherName: sigData.name } : {}),
         signatures: {
-          ...currentSignatures,
+          ...nextSignatures,
           [roleKey]: {
             ...currentSigForRole,
             ...sigData,
@@ -414,7 +442,7 @@ export default function HarnessForm({ onBack, currentUser, overrideRigNo = null,
   };
 
   return (
-    <div className="form-sheet rounded-xl border border-slate-300 shadow-md p-4 sm:p-6 max-w-[1400px] mx-auto text-xs font-sans bg-white">
+    <div className="form-sheet rounded-xl border border-slate-300 shadow-md p-3 sm:p-4 w-full max-w-none text-xs font-sans bg-white">
       {/* Header Bar Kontrol & Auto-Save / Export */}
       <FormActionHeader
         title="Full Body Harness Inspection"
@@ -424,7 +452,7 @@ export default function HarnessForm({ onBack, currentUser, overrideRigNo = null,
         isLocked={isLocked}
         isAdmin={isAdmin}
         adminEditMode={adminEditMode}
-        onBack={onBack}
+        onBack={handleBack}
         onExportPdf={handleExportHarnessPdf}
         onExportExcel={handleExportHarnessExcel}
         statusLaporan={statusLaporan}
@@ -433,6 +461,8 @@ export default function HarnessForm({ onBack, currentUser, overrideRigNo = null,
         onCancelAdminEdit={handleAdminCancelEdit}
         onSaveAdminEdit={handleAdminSaveEdit}
         submitting={submitting}
+        isDirty={isDirty}
+        savingDraft={savingDraft}
       />
 
       {/* Alert Status Banner */}
@@ -492,39 +522,57 @@ export default function HarnessForm({ onBack, currentUser, overrideRigNo = null,
             </div>
           </div>
 
-          {/* Sub Header (Rig, Tanggal Pemeriksaan, Last Inspection Date) */}
-          <div className="border-t border-slate-300 p-3.5 bg-slate-50/70 grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs">
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">Rig No</label>
+          {/* Sub Header (2 Kolom Simetris Sesuai Standar K3) */}
+          <FormHeaderMetadata
+            meta={meta}
+            onMetaChange={handleMetaChange}
+            isLocked={isLocked}
+            errors={headerErrors}
+            className="border-t border-slate-300"
+          >
+            {/* Baris 1: Rig No */}
+            <div className="flex items-center space-x-2">
+              <label className="w-[140px] sm:w-[160px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
+                Rig No
+              </label>
+              <span className="font-normal text-slate-700 flex-shrink-0">:</span>
               <input
                 type="text"
                 name="rigNo"
                 value={meta.rigNo}
                 onChange={handleMetaChange}
-                readOnly={isKaryawan}
+                readOnly={isLocked || isKaryawan}
                 placeholder="Rig No"
-                className={`w-full border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-bold text-blue-700 bg-white focus:ring-2 focus:ring-blue-500 transition-colors ${
-                  isKaryawan ? 'bg-slate-100 cursor-not-allowed opacity-90' : ''
+                className={`flex-1 bg-transparent border-b border-slate-800 rounded-none px-1 py-0.5 text-xs font-bold text-slate-900 focus:outline-none focus:border-blue-600 transition-colors ${
+                  isKaryawan ? 'cursor-not-allowed opacity-90' : ''
                 }`}
                 required
               />
             </div>
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">Tanggal Pemeriksaan</label>
+
+            {/* Baris 2: Tanggal Pemeriksaan */}
+            <div className="flex items-center space-x-2">
+              <label className="w-[140px] sm:w-[160px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
+                Tanggal Pemeriksaan
+              </label>
+              <span className="font-normal text-slate-700 flex-shrink-0">:</span>
               <input
                 type="date"
                 name="tanggal"
                 value={meta.tanggal}
                 onChange={handleMetaChange}
                 readOnly={isLocked}
-                className="w-full border border-slate-300 bg-white text-slate-900 rounded-lg px-2.5 py-1.5 text-xs font-semibold focus:ring-2 focus:ring-blue-500 transition-colors"
+                className="flex-1 bg-transparent border-b border-slate-800 rounded-none px-1 py-0.5 text-xs font-semibold text-slate-900 focus:outline-none focus:border-blue-600 transition-colors"
                 required
               />
             </div>
-            <div>
-              <label className="block text-[11px] font-bold text-slate-700 mb-1">
+
+            {/* Baris 3: Last Inspection Date */}
+            <div className="flex items-center space-x-2">
+              <label className="w-[140px] sm:w-[160px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0 leading-tight">
                 Last Insp. Date <span className="text-rose-500 font-bold">*</span>
               </label>
+              <span className="font-normal text-slate-700 flex-shrink-0">:</span>
               <input
                 type="date"
                 name="lastInspectionDate"
@@ -532,11 +580,11 @@ export default function HarnessForm({ onBack, currentUser, overrideRigNo = null,
                 value={meta.lastInspectionDate || ''}
                 onChange={handleMetaChange}
                 readOnly={isLocked}
-                className="w-full border border-slate-300 bg-white text-slate-900 rounded-lg px-2.5 py-1.5 text-xs font-semibold focus:ring-2 focus:ring-blue-500 transition-colors"
+                className="flex-1 bg-transparent border-b border-slate-800 rounded-none px-1 py-0.5 text-xs font-semibold text-slate-900 focus:outline-none focus:border-blue-600 transition-colors"
                 required
               />
             </div>
-          </div>
+          </FormHeaderMetadata>
 
           {/* Legend Banner Keterangan Symbol */}
           <div className="border-t border-slate-200 p-2.5 bg-slate-100/70 text-center text-xs font-medium text-slate-700 flex flex-wrap items-center justify-center gap-3">
@@ -572,45 +620,57 @@ export default function HarnessForm({ onBack, currentUser, overrideRigNo = null,
 
         {/* TABEL CHECKLIST INSPEKSI HARNESS */}
         <div className="rounded-xl border border-slate-300 shadow-xs bg-white overflow-x-auto pointer-events-auto table-scrollbar">
-          <table className="w-full text-slate-700 border-collapse table-auto text-xs">
+          <table className="w-full table-fixed text-slate-700 border-collapse text-xs">
+            <colgroup>
+              <col className="w-[44px]" />
+              <col className="w-[15%]" />
+              <col className="w-[33%]" />
+              <col className="w-[14%]" />
+              {units.map((_, uIdx) => (
+                <React.Fragment key={uIdx}>
+                  <col />
+                  <col />
+                </React.Fragment>
+              ))}
+            </colgroup>
             <thead>
               {/* Header Baris 1: Kolom Utama & Kolom Unit */}
-              <tr className="bg-slate-100 text-slate-700 font-bold uppercase text-[11px] tracking-wider border-b border-slate-300 text-center">
-                <th rowSpan={2} className="border-r border-slate-200 px-2 py-3 w-10">NO</th>
-                <th rowSpan={2} className="border-r border-slate-200 px-3 py-3 w-40 text-left">KOMPONEN</th>
-                <th rowSpan={2} className="border-r border-slate-200 px-3 py-3 text-left">
+              <tr className="bg-slate-100 text-slate-700 font-bold uppercase text-[10px] xl:text-[11px] tracking-wider border-b border-slate-300 text-center">
+                <th rowSpan={2} className="border-r border-slate-200 px-1 py-2 whitespace-nowrap">NO</th>
+                <th rowSpan={2} className="border-r border-slate-200 px-2.5 py-2 text-left whitespace-normal break-normal leading-tight">KOMPONEN</th>
+                <th rowSpan={2} className="border-r border-slate-200 px-2.5 py-2 text-left whitespace-normal break-normal leading-tight">
                   JENIS KERUSAKAN / ITEM CHECKLIST
                 </th>
-                <th rowSpan={2} className="border-r border-slate-200 px-2 py-3 w-36 min-w-[130px] text-center bg-slate-50/80">
+                <th rowSpan={2} className="border-r border-slate-200 px-2 py-2 text-center bg-slate-50/80 whitespace-normal break-normal leading-tight">
                   GAMBAR / FOTO
                 </th>
                 {units.map((unit, uIdx) => (
                   <th
                     key={uIdx}
                     colSpan={2}
-                    className="border-r border-slate-200 px-2 py-2 bg-blue-50/60"
+                    className="border-r border-slate-200 px-1.5 py-1.5 bg-blue-50/60"
                   >
-                    <div className="flex items-center justify-between px-1 mb-1">
-                      <span className="font-extrabold text-[11px] text-blue-900">Unit #{uIdx + 1}</span>
+                    <div className="flex items-center justify-between px-0.5 mb-1">
+                      <span className="font-extrabold text-[11px] text-blue-900 truncate">Unit #{uIdx + 1}</span>
                       {!isLocked && units.length > 1 && (
                         <button
                           type="button"
                           onClick={() => removeUnitColumn(uIdx)}
-                          className="p-1 rounded text-rose-500 hover:bg-rose-100 hover:text-rose-700 transition"
+                          className="p-0.5 rounded text-rose-500 hover:bg-rose-100 hover:text-rose-700 transition flex-shrink-0"
                           title="Hapus Kolom Unit Ini"
                         >
-                          <Trash2 className="w-3.5 h-3.5" />
+                          <Trash2 className="w-3 h-3" />
                         </button>
                       )}
                     </div>
-                    <div className="space-y-1 font-normal text-[11px]">
+                    <div className="space-y-1 font-normal">
                       <input
                         type="text"
                         placeholder="S/N Unit..."
                         value={unit.sn}
                         onChange={(e) => handleUnitMetaChange(uIdx, 'sn', e.target.value)}
                         readOnly={isLocked}
-                        className="w-full px-2 py-1 border border-slate-300 rounded bg-white text-slate-800 font-bold text-center text-xs focus:ring-1 focus:ring-blue-500"
+                        className="w-full min-w-0 h-7 px-2 py-1 border border-slate-300 rounded bg-white text-slate-800 font-bold text-center text-xs focus:ring-1 focus:ring-blue-500"
                       />
                       <input
                         type="text"
@@ -618,7 +678,7 @@ export default function HarnessForm({ onBack, currentUser, overrideRigNo = null,
                         value={unit.lokasi}
                         onChange={(e) => handleUnitMetaChange(uIdx, 'lokasi', e.target.value)}
                         readOnly={isLocked}
-                        className="w-full px-2 py-1 border border-slate-300 rounded bg-white text-slate-800 text-center text-xs focus:ring-1 focus:ring-blue-500"
+                        className="w-full min-w-0 h-7 px-2 py-1 border border-slate-300 rounded bg-white text-slate-800 text-center text-xs focus:ring-1 focus:ring-blue-500"
                       />
                     </div>
                   </th>
@@ -629,8 +689,8 @@ export default function HarnessForm({ onBack, currentUser, overrideRigNo = null,
               <tr className="bg-slate-50 border-b border-slate-300 font-bold text-center text-xs">
                 {units.map((_, uIdx) => (
                   <React.Fragment key={uIdx}>
-                    <th className="border-r border-slate-200 py-1.5 w-10 text-emerald-700 bg-emerald-50/80 font-mono text-sm font-black">✓</th>
-                    <th className="border-r border-slate-200 py-1.5 w-10 text-rose-700 bg-rose-50/80 font-mono text-sm font-black">✕</th>
+                    <th className="border-r border-slate-200 py-1 text-emerald-700 bg-emerald-50/80 font-mono text-xs font-black">✓</th>
+                    <th className="border-r border-slate-200 py-1 text-rose-700 bg-rose-50/80 font-mono text-xs font-black">✕</th>
                   </React.Fragment>
                 ))}
               </tr>
@@ -648,7 +708,7 @@ export default function HarnessForm({ onBack, currentUser, overrideRigNo = null,
                         {itemIdx === 0 && (
                           <td
                             rowSpan={sec.items.length}
-                            className="border-r border-slate-200 font-bold px-2 py-2.5 text-center bg-slate-50/50 align-top text-xs text-slate-700"
+                            className="border-r border-slate-200 font-bold px-2 pt-3 pb-1.5 text-center bg-slate-50/50 align-top text-xs text-slate-700"
                           >
                             {sec.id}
                           </td>
@@ -658,7 +718,7 @@ export default function HarnessForm({ onBack, currentUser, overrideRigNo = null,
                         {itemIdx === 0 && (
                           <td
                             rowSpan={sec.items.length}
-                            className={`border-r border-slate-200 font-bold px-3 py-2.5 align-top whitespace-pre-line text-xs ${
+                            className={`border-r border-slate-200 font-bold px-2.5 pt-3 pb-1.5 align-top whitespace-pre-line text-xs ${
                               sec.isBlue ? 'text-blue-700 font-extrabold' : 'text-slate-900'
                             }`}
                           >
@@ -667,7 +727,7 @@ export default function HarnessForm({ onBack, currentUser, overrideRigNo = null,
                         )}
 
                         {/* JENIS KERUSAKAN */}
-                        <td className={`border-r border-slate-200 px-3 py-2 text-xs leading-relaxed ${
+                        <td className={`border-r border-slate-200 py-1.5 px-2.5 text-[13px] leading-snug ${
                           sec.isBlue ? 'text-blue-800 font-medium' : 'text-slate-700'
                         }`}>
                           {item}
@@ -680,13 +740,13 @@ export default function HarnessForm({ onBack, currentUser, overrideRigNo = null,
                           return (
                             <td
                               rowSpan={sec.items.length}
-                              className="border-r border-slate-200 px-2 py-3 text-center align-middle bg-slate-50/40"
+                              className="border-r border-slate-200 px-2 py-2 text-center align-middle bg-slate-50/40"
                             >
                               <div className="flex flex-col items-center justify-center">
                                 {/* Frame Container Gambar (HD Fit & Hover Zoom) */}
                                 <div 
                                   onClick={() => openZoomModal(displayImage, `${sec.id}. ${sec.komponen.replace('\n', ' ')}`)}
-                                  className="w-28 h-20 bg-slate-50 border border-slate-200 rounded-lg p-1 overflow-hidden flex items-center justify-center shadow-xs cursor-pointer hover:border-blue-400 hover:shadow-md transition relative group"
+                                  className="w-20 h-14 bg-slate-50 border border-slate-200 rounded-lg p-1 overflow-hidden flex items-center justify-center shadow-xs cursor-pointer hover:border-blue-400 hover:shadow-md transition relative group"
                                   title="Arahkan kursor untuk zoom detail, klik untuk perbesar penuh"
                                 >
                                   <img 
@@ -699,7 +759,7 @@ export default function HarnessForm({ onBack, currentUser, overrideRigNo = null,
                                     }}
                                   />
                                   <div className="fb-icon hidden flex flex-col items-center justify-center text-slate-400">
-                                    <ImageIcon className="w-6 h-6 mb-1 text-slate-400" />
+                                    <ImageIcon className="w-5 h-5 mb-0.5 text-slate-400" />
                                     <span className="text-[8px] uppercase font-bold text-slate-500 text-center leading-tight">
                                       {sec.komponen.split('\n')[0].slice(0, 12)}
                                     </span>
@@ -708,7 +768,7 @@ export default function HarnessForm({ onBack, currentUser, overrideRigNo = null,
 
                                 {/* Tombol Ganti Foto */}
                                 {!isLocked && (
-                                  <div className="mt-2">
+                                  <div className="mt-1.5">
                                     <input 
                                       type="file" 
                                       id={`file_input_sec_${sec.id}`}
@@ -723,7 +783,7 @@ export default function HarnessForm({ onBack, currentUser, overrideRigNo = null,
                                     />
                                     <label 
                                       htmlFor={`file_input_sec_${sec.id}`}
-                                      className="inline-flex items-center space-x-1.5 text-[10px] font-semibold text-blue-700 hover:text-blue-900 bg-white hover:bg-blue-50 border border-slate-300 hover:border-blue-300 px-2.5 py-1 rounded-md cursor-pointer transition shadow-2xs"
+                                      className="inline-flex items-center space-x-1 text-[11px] font-semibold text-blue-700 hover:text-blue-900 bg-white hover:bg-blue-50 border border-slate-300 hover:border-blue-300 px-2.5 py-1 rounded-md cursor-pointer transition shadow-2xs"
                                       title="Ganti foto dengan foto baru"
                                     >
                                       <Upload className="w-3 h-3 text-blue-600" />
@@ -742,24 +802,24 @@ export default function HarnessForm({ onBack, currentUser, overrideRigNo = null,
 
                           return (
                             <React.Fragment key={uIdx}>
-                              <td className="border-r border-slate-200 p-2 text-center align-middle bg-white hover:bg-emerald-50/20 transition">
+                              <td className="border-r border-slate-200 py-1.5 px-1 text-center align-middle bg-white hover:bg-emerald-50/20 transition">
                                 <input
                                   type="radio"
                                   name={`check_${uIdx}_${itemKey}`}
                                   checked={currentStatus === 'OK'}
                                   onChange={() => handleCheckChange(uIdx, itemKey, 'OK')}
                                   title="✓"
-                                  className="w-4 h-4 text-emerald-600 bg-gray-50 border-gray-300 focus:ring-emerald-500 cursor-pointer accent-emerald-600"
+                                  className="w-3.5 h-3.5 text-emerald-600 bg-gray-50 border-gray-300 focus:ring-emerald-500 cursor-pointer accent-emerald-600"
                                 />
                               </td>
-                              <td className="border-r border-slate-200 p-2 text-center align-middle bg-white hover:bg-rose-50/20 transition">
+                              <td className="border-r border-slate-200 py-1.5 px-1 text-center align-middle bg-white hover:bg-rose-50/20 transition">
                                 <input
                                   type="radio"
                                   name={`check_${uIdx}_${itemKey}`}
                                   checked={currentStatus === 'Bad'}
                                   onChange={() => handleCheckChange(uIdx, itemKey, 'Bad')}
                                   title="✕"
-                                  className="w-4 h-4 text-rose-600 bg-gray-50 border-gray-300 focus:ring-rose-500 cursor-pointer accent-rose-600"
+                                  className="w-3.5 h-3.5 text-rose-600 bg-gray-50 border-gray-300 focus:ring-rose-500 cursor-pointer accent-rose-600"
                                 />
                               </td>
                             </React.Fragment>
@@ -809,7 +869,7 @@ export default function HarnessForm({ onBack, currentUser, overrideRigNo = null,
         })()}
         </div>
 
-        {/* TANDA TANGAN DIGITAL DUA KOTAK (HFO & DERICKMAN) */}
+        {/* TANDA TANGAN DIGITAL DUA KOTAK (HFO/DERICKMAN & TOOL PUSHER) */}
         <DigitalSignatureSection
           signatures={meta.signatures || {}}
           onSignatureChange={handleSignatureChange}
@@ -817,22 +877,25 @@ export default function HarnessForm({ onBack, currentUser, overrideRigNo = null,
           isAdmin={isAdmin}
           adminEditMode={adminEditMode}
           roles={HARNESS_SIGNATURE_ROLES}
-          instructionText="Wajib ditandatangani oleh Inspected by (HES Field Officer) dan Acknowledged by (Derickman)."
+          instructionText="Wajib ditandatangani oleh Inspected by (HES Field Officer / Derickman) dan Acknowledged by (Tool Pusher)."
           defaultSignerNames={{
-            hfo: meta.wsrName || meta.hfoName,
-            wfo: meta.wsrName || meta.hfoName,
-            derickman: meta.derrickmanName || meta.userName || user?.username,
-            toolpush: meta.derrickmanName || meta.toolPusherName || meta.userName
+            hfo: meta.wsrName || meta.hfoName || meta.derrickmanName,
+            wfo: meta.wsrName || meta.hfoName || meta.derrickmanName,
+            toolpush: meta.toolPusherName,
+            derickman: meta.toolPusherName
           }}
         />
 
         {/* FOOTER TOMBOL SUBMIT & EXPORT */}
         <FormSubmitFooter
-          onBack={onBack}
+          onBack={handleBack}
           onSubmitFinal={handleFinalSubmit}
+          onSaveDraft={saveDraftImmediately}
           onValidate={validateBeforeSubmit}
           meta={meta}
           submitting={submitting}
+          savingDraft={savingDraft}
+          isDirty={isDirty}
           isLocked={isLocked}
           isAdmin={isAdmin}
           adminEditMode={adminEditMode}
@@ -843,6 +906,7 @@ export default function HarnessForm({ onBack, currentUser, overrideRigNo = null,
           onExportExcel={handleExportHarnessExcel}
           saveState={saveState}
           recordId={recordId}
+          errorMessage={message?.type === 'error' ? message.text : ''}
         />
       </form>
 

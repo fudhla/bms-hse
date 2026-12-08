@@ -107,11 +107,23 @@ function matchForm(formType) {
 }
 
 // ── 3. INISIALISASI TABEL & SEEDER DATABASE ──────────────────────
+async function ensureColumn(connection, dbName, tableName, columnName, alterSql) {
+  const [cols] = await connection.query(
+    `SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS WHERE TABLE_SCHEMA = ? AND TABLE_NAME = ? AND COLUMN_NAME = ? LIMIT 1`,
+    [dbName, tableName, columnName]
+  );
+  if (!cols || cols.length === 0) {
+    await connection.query(alterSql);
+    console.log(`✓ Migrasi skema otomatis: ${tableName}.${columnName} ditambahkan.`);
+  }
+}
+
 (async function initDatabase() {
   let connection;
+  const activeDbName = process.env.DB_NAME || 'bms_hse_db';
   try {
     connection = await pool.getConnection();
-    console.log('✓ Terhubung ke database MySQL:', process.env.DB_NAME || 'bms_hse_db');
+    console.log('✓ Terhubung ke database MySQL:', activeDbName);
 
     // 1. Buat tabel users jika belum ada
     await connection.query(`
@@ -128,19 +140,14 @@ function matchForm(formType) {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
 
-    // Pastikan kolom status, role, dan is_archived sudah terkonfigurasi
+    // Pastikan kolom status, role, rig_name, dan is_archived sudah terkonfigurasi via INFORMATION_SCHEMA
     try {
-      const [colCheck] = await connection.query("SHOW COLUMNS FROM users LIKE 'status'");
-      if (!colCheck || colCheck.length === 0) {
-        await connection.query("ALTER TABLE users ADD COLUMN status VARCHAR(20) DEFAULT 'active' AFTER role");
-      }
-    } catch (e) {}
-    try {
-      const [colArchived] = await connection.query("SHOW COLUMNS FROM users LIKE 'is_archived'");
-      if (!colArchived || colArchived.length === 0) {
-        await connection.query("ALTER TABLE users ADD COLUMN is_archived TINYINT(1) DEFAULT 0 AFTER status");
-      }
-    } catch (e) {}
+      await ensureColumn(connection, activeDbName, 'users', 'status', "ALTER TABLE users ADD COLUMN status VARCHAR(20) DEFAULT 'active' AFTER role");
+      await ensureColumn(connection, activeDbName, 'users', 'is_archived', "ALTER TABLE users ADD COLUMN is_archived TINYINT(1) DEFAULT 0 AFTER status");
+      await ensureColumn(connection, activeDbName, 'users', 'rig_name', "ALTER TABLE users ADD COLUMN rig_name VARCHAR(50) NULL AFTER is_archived");
+    } catch (e) {
+      console.warn('Peringatan migrasi kolom users:', e.message);
+    }
     try {
       await connection.query("ALTER TABLE users MODIFY COLUMN role VARCHAR(50) NOT NULL DEFAULT 'karyawan'");
     } catch (e) {}
@@ -205,42 +212,35 @@ function matchForm(formType) {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
 
-    // Pastikan kolom status dan updated_at ada jika tabel sudah ada sebelumnya
+    // Pastikan seluruh kolom esensial inspections terverifikasi via INFORMATION_SCHEMA.COLUMNS
     try {
-      const [colStatus] = await connection.query(`SHOW COLUMNS FROM inspections LIKE 'status'`);
-      if (colStatus.length === 0) {
-        await connection.query(`ALTER TABLE inspections ADD COLUMN status ENUM('draft', 'submitted') NOT NULL DEFAULT 'draft'`);
-      }
-      const [colUpdated] = await connection.query(`SHOW COLUMNS FROM inspections LIKE 'updated_at'`);
-      if (colUpdated.length === 0) {
-        await connection.query(`ALTER TABLE inspections ADD COLUMN updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP`);
-      }
+      await ensureColumn(connection, activeDbName, 'inspections', 'form_code', `ALTER TABLE inspections ADD COLUMN form_code VARCHAR(100) NULL AFTER form_type`);
+      await ensureColumn(connection, activeDbName, 'inspections', 'rig_no', `ALTER TABLE inspections ADD COLUMN rig_no VARCHAR(100) NULL AFTER form_code`);
+      await ensureColumn(connection, activeDbName, 'inspections', 'period', `ALTER TABLE inspections ADD COLUMN period VARCHAR(20) NULL AFTER rig_no`);
+      try {
+        await connection.query(`ALTER TABLE inspections ADD INDEX idx_insp_rig_type_period (rig_no, form_type, period)`);
+      } catch (idxErr) {}
+      await ensureColumn(connection, activeDbName, 'inspections', 'tanggal', `ALTER TABLE inspections ADD COLUMN tanggal VARCHAR(50) NULL AFTER period`);
+      await ensureColumn(connection, activeDbName, 'inspections', 'last_inspection_date', `ALTER TABLE inspections ADD COLUMN last_inspection_date VARCHAR(50) NULL AFTER tanggal`);
+      await ensureColumn(connection, activeDbName, 'inspections', 'lokasi', `ALTER TABLE inspections ADD COLUMN lokasi VARCHAR(255) NULL AFTER last_inspection_date`);
+      await ensureColumn(connection, activeDbName, 'inspections', 'status_rig', `ALTER TABLE inspections ADD COLUMN status_rig VARCHAR(100) NULL AFTER lokasi`);
+      await ensureColumn(connection, activeDbName, 'inspections', 'rekomendasi', `ALTER TABLE inspections ADD COLUMN rekomendasi TEXT NULL AFTER status_rig`);
+      await ensureColumn(connection, activeDbName, 'inspections', 'hfo_name', `ALTER TABLE inspections ADD COLUMN hfo_name VARCHAR(150) NULL AFTER rekomendasi`);
+      await ensureColumn(connection, activeDbName, 'inspections', 'tool_pusher_name', `ALTER TABLE inspections ADD COLUMN tool_pusher_name VARCHAR(150) NULL AFTER hfo_name`);
+      await ensureColumn(connection, activeDbName, 'inspections', 'status', `ALTER TABLE inspections ADD COLUMN status ENUM('draft', 'submitted') NOT NULL DEFAULT 'draft'`);
+      await ensureColumn(connection, activeDbName, 'inspections', 'status_laporan', `ALTER TABLE inspections ADD COLUMN status_laporan ENUM('Draft', 'Submitted', 'Approved', 'Revision', 'Rejected') NOT NULL DEFAULT 'Draft' AFTER status`);
+      await ensureColumn(connection, activeDbName, 'inspections', 'catatan_admin', `ALTER TABLE inspections ADD COLUMN catatan_admin TEXT NULL AFTER status_laporan`);
+      await ensureColumn(connection, activeDbName, 'inspections', 'form_data', `ALTER TABLE inspections ADD COLUMN form_data LONGTEXT NULL`);
+      await ensureColumn(connection, activeDbName, 'inspections', 'updated_at', `ALTER TABLE inspections ADD COLUMN updated_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP`);
+
       await connection.query(`UPDATE inspections SET status = 'submitted' WHERE status IS NULL OR status = ''`);
 
-      // Pastikan kolom period ada untuk isolasi data bulanan (Closed-Loop Monthly Inspections)
-      const [colPeriod] = await connection.query(`SHOW COLUMNS FROM inspections LIKE 'period'`);
-      if (colPeriod.length === 0) {
-        await connection.query(`ALTER TABLE inspections ADD COLUMN period VARCHAR(20) NULL AFTER rig_no`);
-        try {
-          await connection.query(`ALTER TABLE inspections ADD INDEX idx_insp_rig_type_period (rig_no, form_type, period)`);
-        } catch (idxErr) {}
-      }
       // Backfill nilai period dari tanggal lama
       await connection.query(`
         UPDATE inspections 
-        SET period = DATE_FORMAT(tanggal, '%Y-%m') 
+        SET period = SUBSTRING(tanggal, 1, 7)
         WHERE (period IS NULL OR period = '') AND tanggal REGEXP '^[0-9]{4}-[0-9]{2}'
       `);
-
-      // Pastikan kolom status_laporan dan catatan_admin ada untuk Approval Workflow (Alur Persetujuan & Revisi)
-      const [colStatusLaporan] = await connection.query(`SHOW COLUMNS FROM inspections LIKE 'status_laporan'`);
-      if (colStatusLaporan.length === 0) {
-        await connection.query(`ALTER TABLE inspections ADD COLUMN status_laporan ENUM('Draft', 'Submitted', 'Approved', 'Revision', 'Rejected') NOT NULL DEFAULT 'Draft' AFTER status`);
-      }
-      const [colCatatanAdmin] = await connection.query(`SHOW COLUMNS FROM inspections LIKE 'catatan_admin'`);
-      if (colCatatanAdmin.length === 0) {
-        await connection.query(`ALTER TABLE inspections ADD COLUMN catatan_admin TEXT NULL AFTER status_laporan`);
-      }
 
       // Migrasi data lama: jika status 'submitted' dan status_laporan masih 'Draft', sinkronkan jadi 'Submitted'
       await connection.query(`
@@ -249,7 +249,7 @@ function matchForm(formType) {
         WHERE status = 'submitted' AND (status_laporan IS NULL OR status_laporan = 'Draft')
       `);
     } catch (colErr) {
-      console.log('Pemeriksaan kolom status, period, status_laporan & catatan_admin:', colErr.message);
+      console.error('Error migrasi skema inspections:', colErr.message);
     }
 
     // 4. Buat tabel harness_inspections & harness_items
@@ -348,7 +348,7 @@ function matchForm(formType) {
       ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
     `);
 
-    // Pastikan kolom baru dan enum IN_PROGRESS sudah ada di tabel inspection_alerts jika tabel sudah pernah dibuat
+    // Pastikan seluruh kolom esensial inspection_alerts & harness terverifikasi via INFORMATION_SCHEMA.COLUMNS
     try {
       await connection.query(`
         ALTER TABLE inspection_alerts
@@ -356,22 +356,24 @@ function matchForm(formType) {
       `);
     } catch (colErr) {}
     try {
-      const [colFormAsli] = await connection.query(`SHOW COLUMNS FROM inspection_alerts LIKE 'formulir_asli'`);
-      if (colFormAsli.length === 0) {
-        await connection.query(`ALTER TABLE inspection_alerts ADD COLUMN formulir_asli VARCHAR(255) NULL AFTER lokasi_area`);
-      }
-    } catch (colErr) {}
-    try {
-      const [colDikirim] = await connection.query(`SHOW COLUMNS FROM inspection_alerts LIKE 'dikirim_oleh'`);
-      if (colDikirim.length === 0) {
-        await connection.query(`
-          ALTER TABLE inspection_alerts
-          ADD COLUMN dikirim_oleh VARCHAR(150) NULL AFTER diperbaiki_oleh,
-          ADD COLUMN tanggal_kirim DATETIME NULL AFTER dikirim_oleh,
-          ADD COLUMN catatan_pengiriman TEXT NULL AFTER tanggal_kirim
-        `);
-      }
-    } catch (colErr) {}
+      await ensureColumn(connection, activeDbName, 'inspection_alerts', 'inspection_id', `ALTER TABLE inspection_alerts ADD COLUMN inspection_id INT NULL AFTER id`);
+      await ensureColumn(connection, activeDbName, 'inspection_alerts', 'last_inspection_date', `ALTER TABLE inspection_alerts ADD COLUMN last_inspection_date VARCHAR(50) NULL AFTER tanggal`);
+      await ensureColumn(connection, activeDbName, 'inspection_alerts', 'lokasi_area', `ALTER TABLE inspection_alerts ADD COLUMN lokasi_area VARCHAR(255) NULL AFTER catatan_temuan`);
+      await ensureColumn(connection, activeDbName, 'inspection_alerts', 'penempatan', `ALTER TABLE inspection_alerts ADD COLUMN penempatan VARCHAR(255) NULL AFTER lokasi_area`);
+      await ensureColumn(connection, activeDbName, 'inspection_alerts', 'status_rig', `ALTER TABLE inspection_alerts ADD COLUMN status_rig VARCHAR(100) NULL AFTER penempatan`);
+      await ensureColumn(connection, activeDbName, 'inspection_alerts', 'formulir_asli', `ALTER TABLE inspection_alerts ADD COLUMN formulir_asli VARCHAR(255) NULL AFTER lokasi_area`);
+      await ensureColumn(connection, activeDbName, 'inspection_alerts', 'tindakan_rekomendasi', `ALTER TABLE inspection_alerts ADD COLUMN tindakan_rekomendasi VARCHAR(255) NULL AFTER formulir_asli`);
+      await ensureColumn(connection, activeDbName, 'inspection_alerts', 'prioritas', `ALTER TABLE inspection_alerts ADD COLUMN prioritas VARCHAR(50) DEFAULT 'Sedang' AFTER tindakan_rekomendasi`);
+      await ensureColumn(connection, activeDbName, 'inspection_alerts', 'hfo_name', `ALTER TABLE inspection_alerts ADD COLUMN hfo_name VARCHAR(150) NULL AFTER prioritas`);
+      await ensureColumn(connection, activeDbName, 'inspection_alerts', 'icon', `ALTER TABLE inspection_alerts ADD COLUMN icon VARCHAR(50) DEFAULT 'AlertTriangle' AFTER hfo_name`);
+      await ensureColumn(connection, activeDbName, 'inspection_alerts', 'dikirim_oleh', `ALTER TABLE inspection_alerts ADD COLUMN dikirim_oleh VARCHAR(150) NULL AFTER diperbaiki_oleh`);
+      await ensureColumn(connection, activeDbName, 'inspection_alerts', 'tanggal_kirim', `ALTER TABLE inspection_alerts ADD COLUMN tanggal_kirim DATETIME NULL AFTER dikirim_oleh`);
+      await ensureColumn(connection, activeDbName, 'inspection_alerts', 'catatan_pengiriman', `ALTER TABLE inspection_alerts ADD COLUMN catatan_pengiriman TEXT NULL AFTER tanggal_kirim`);
+      await ensureColumn(connection, activeDbName, 'harness_inspections', 'inspection_id', `ALTER TABLE harness_inspections ADD COLUMN inspection_id INT NULL AFTER id`);
+      await ensureColumn(connection, activeDbName, 'harness_inspections', 'wsr_name', `ALTER TABLE harness_inspections ADD COLUMN wsr_name VARCHAR(150) NULL AFTER tool_pusher_name`);
+    } catch (colErr) {
+      console.error('Error migrasi skema inspection_alerts/harness:', colErr.message);
+    }
 
     try {
       await connection.query(`
@@ -1306,40 +1308,44 @@ function mapAlertToFormInfo(alert, formTemplates = []) {
 }
 
 // Helper pemecahan komponen murni berdasarkan koma & pembersihan unit
-function extractPureComponentNames(rawComponentStr) {
-  if (!rawComponentStr) return [];
-  let str = String(rawComponentStr).trim();
+function extractPureComponentNames(rawComponentStr, remarksStr = '', formKey = '') {
+  if (!rawComponentStr && !remarksStr) return [];
+  let str = String(rawComponentStr || '').trim();
 
-  // Bersihkan unit di dalam tanda kurung di akhir jika ada, contoh: (Powder 9 Kg ABC #1), (Unit #1), dll.
-  if (/\([^)]+\)$/.test(str)) {
-    const withoutParen = str.replace(/\s*\([^)]+\)$/, '').trim();
-    if (withoutParen.length > 0) {
-      str = withoutParen;
+  // 1. Tangani nama komponen yang berada di dalam tanda kurung (contoh: "Powder 9 Kg ABC #1 (HANDLE)")
+  const parenMatch = str.match(/\(([^)]+)\)$/);
+  if (parenMatch && parenMatch[1]) {
+    const inner = parenMatch[1].trim();
+    if (/^(handle|hose|selang|nozle|nozzle|corong|pengaman|pin|tabung|pressure|tekanan|gauge|manometer|webbing|d-ring|buckle)/i.test(inner)) {
+      str = inner;
+    } else {
+      str = str.replace(/\s*\([^)]+\)$/, '').trim();
     }
   }
 
-  // Normalisasi istilah teknis lama ke nama header kolom resmi
+  // 2. Normalisasi istilah teknis lama ke nama header kolom resmi
   str = str.replace(/Safety Clamp\s*\/\s*Pengaman/gi, 'Pengaman Tabung');
   str = str.replace(/Fisik Tabung/gi, 'Tabung');
   str = str.replace(/\bAPD Personil\s*-\s*/gi, '');
   str = str.replace(/\bAPD Personil\b/gi, 'APD');
   str = str.replace(/^Kotak P3K\s*-\s*/gi, '');
 
-  // Pecah string berdasarkan koma agar setiap komponen terhitung mandiri
-  const parts = str.split(',').map(p => {
+  const isUnitName = (s) => /^(powder\s*\d+\s*(kg|found|lbs|ltr|liter)?(\s*abc)?(\s*#\d+)?|co2(\s*[\d.]+\s*kg)?|foam(\s*\d+\s*ltr)?|standard\s*unit|unit\s*#?\d+|apar)$/i.test(s.trim());
+
+  // 3. Pecah string berdasarkan koma agar setiap komponen terhitung mandiri
+  let parts = str.split(',').map(p => {
     let part = p.trim();
-    // Tangani sisa kurung unit di dalam bagian (contoh: "Powder 9 Kg ABC #1 (HANDLE)")
-    const subMatch = part.match(/\(([^)]+)\)$/);
-    if (subMatch && subMatch[1] && subMatch[1].length < 25 && !subMatch[1].toLowerCase().includes('ml') && !subMatch[1].toLowerCase().includes('cm')) {
-      const inner = subMatch[1].trim();
-      if (/^(handle|hose|nozle|pengaman|pin|tabung|pressure|webbing|d-ring|buckle)/i.test(inner)) {
-        part = inner;
-      }
-    }
-    // Jika ada nomor seri / unit di awal atau kurung unit
     part = part.replace(/^Powder \d+ Kg ABC\s*(#\d+)?\s*/i, '');
     part = part.replace(/^Unit \d+\s*(#\d+)?\s*/i, '');
     part = part.trim();
+
+    if (/^handle$/i.test(part)) return 'Handle';
+    if (/^(pengaman|pengaman tabung|safety clamp)$/i.test(part)) return 'Pengaman Tabung';
+    if (/^(tabung|fisik tabung)$/i.test(part)) return 'Tabung';
+    if (/^(hose|selang)$/i.test(part)) return 'Hose';
+    if (/^(nozle|nozzle|corong)$/i.test(part)) return 'Nozzle';
+    if (/^pin$/i.test(part)) return 'Pin';
+    if (/^(pressure|pressure gauge|tekanan)$/i.test(part)) return 'Pressure Gauge';
 
     if (!part) return '';
 
@@ -1348,9 +1354,22 @@ function extractPureComponentNames(rawComponentStr) {
       part = part.toLowerCase().replace(/(^|\s)\S/g, l => l.toUpperCase());
     }
     return part;
-  }).filter(p => p.length > 0);
+  }).filter(p => p.length > 0 && !isUnitName(p));
 
-  return parts.length > 0 ? parts : [str];
+  // 4. Jika nama unit nyasar dan parts kosong, ekstrak dari catatan temuan teknisi
+  if (parts.length === 0) {
+    const rem = String(remarksStr || '').toLowerCase();
+    if (rem.includes('handle')) parts.push('Handle');
+    else if (rem.includes('pengaman') || rem.includes('clamp')) parts.push('Pengaman Tabung');
+    else if (rem.includes('tabung')) parts.push('Tabung');
+    else if (rem.includes('hose') || rem.includes('selang')) parts.push('Hose');
+    else if (rem.includes('nozle') || rem.includes('nozzle') || rem.includes('corong')) parts.push('Nozzle');
+    else if (rem.includes('pin')) parts.push('Pin');
+    else if (rem.includes('pressure') || rem.includes('tekanan')) parts.push('Pressure Gauge');
+    else if (formKey === 'apar' || /apar|powder/i.test(rawComponentStr)) parts.push('Handle');
+  }
+
+  return parts;
 }
 
 // Helper agregasi analitik drill-down temuan rusak berbasis formulir
@@ -1461,7 +1480,8 @@ function buildDefectsByFormAnalytics(periodAlerts, formTemplates = []) {
 
     // Pecah komponen murni
     const rawComp = alert.komponen_alat || alert.komponenAlat || '';
-    const compParts = extractPureComponentNames(rawComp);
+    const rawRemarks = alert.catatan_temuan || alert.catatanTeknisi || alert.remarks || '';
+    const compParts = extractPureComponentNames(rawComp, rawRemarks, formInfo.key);
     const rigName = alert.rig_no || alert.rigNo || 'Rig';
 
     compParts.forEach(comp => {
@@ -1511,7 +1531,8 @@ function buildDefectsByFormAnalytics(periodAlerts, formTemplates = []) {
     const components = Object.entries(grp.componentCounts)
       .map(([name, count]) => {
         const rigMap = grp.componentRigs[name] || {};
-        const rigs = Object.entries(rigMap)
+        const rigNames = Object.keys(rigMap).sort();
+        const rigsDetail = Object.entries(rigMap)
           .map(([rig_name, rig_count]) => ({
             rig_name,
             count: rig_count,
@@ -1520,12 +1541,14 @@ function buildDefectsByFormAnalytics(periodAlerts, formTemplates = []) {
           .sort((a, b) => b.count - a.count);
 
         return {
+          name: name,
           componentName: name,
           count,
           percentage: totalCompCount > 0 ? Math.round((count / totalCompCount) * 100) : 0,
-          rigs,
-          affected_rigs_count: rigs.length,
-          rigNames: rigs.map(r => r.label)
+          rigs: rigNames,
+          rigsDetail,
+          affected_rigs_count: rigNames.length,
+          rigNames: rigsDetail.map(r => r.label)
         };
       })
       .sort((a, b) => b.count - a.count);
@@ -2262,7 +2285,7 @@ app.get('/api/inspections/overview', async (req, res) => {
         }
         
         let status = 'not_started';
-        let statusLaporan = 'Draft';
+        let statusLaporan = null;
         let catatanAdmin = null;
         if (match) {
           status = match.status === 'draft' ? 'draft' : 'submitted';
@@ -2312,6 +2335,7 @@ app.get('/api/inspections/overview', async (req, res) => {
     const totalRigs = activeRigList.length;
     const completedRigs = rigMatrix.filter(r => r.is_complete).length;
     const inProgressRigs = rigMatrix.filter(r => !r.is_complete && (r.submitted_count > 0 || r.draft_count > 0)).length;
+    const draftRigsCount = rigMatrix.filter(r => !r.is_complete && r.draft_count > 0).length;
     const pendingRigs = totalRigs - completedRigs;
     const totalFormsSubmitted = rigMatrix.reduce((acc, r) => acc + r.submitted_count, 0);
     const totalFormsDraft = rigMatrix.reduce((acc, r) => acc + r.draft_count, 0);
@@ -2329,6 +2353,7 @@ app.get('/api/inspections/overview', async (req, res) => {
         total_rigs: totalRigs,
         completed_rigs: completedRigs,
         in_progress_rigs: inProgressRigs,
+        draft_rigs: draftRigsCount,
         pending_rigs: pendingRigs,
         total_forms_expected: totalFormsExpected,
         total_forms_filled: totalFormsSubmitted,
@@ -2411,7 +2436,7 @@ app.get('/api/inspections/overview/:rig_name', async (req, res) => {
       }
       
       let status = 'not_started';
-      let statusLaporan = 'Draft';
+      let statusLaporan = null;
       let catatanAdmin = null;
       if (match) {
         status = match.status === 'draft' ? 'draft' : 'submitted';
@@ -2558,7 +2583,7 @@ app.get('/api/inspections/latest', async (req, res) => {
       return res.json({ success: true, data: null });
     }
 
-    const latest = matchingRows[0];
+    const latest = matchingRows.find(r => String(r.status || '').toLowerCase() === 'submitted') || matchingRows[0];
     let formData = latest.form_data;
     if (typeof formData === 'string') {
       try {
@@ -2566,10 +2591,18 @@ app.get('/api/inspections/latest', async (req, res) => {
       } catch (e) {}
     }
 
+    const fdMeta = (formData && formData.meta && typeof formData.meta === 'object') ? formData.meta : {};
+    const resolvedLokasi = latest.lokasi || fdMeta.lokasi || formData?.lokasi || '';
+    const resolvedStatusRig = latest.status_rig || fdMeta.statusRig || fdMeta.status_rig || formData?.status_rig || '';
+    const resolvedLastInsp = latest.last_inspection_date || formData?.last_inspection_date || fdMeta.lastInspectionDate || fdMeta.lastInspection || '';
+
     return res.json({
       success: true,
       data: {
         ...latest,
+        lokasi: resolvedLokasi,
+        status_rig: resolvedStatusRig,
+        last_inspection_date: resolvedLastInsp,
         form_data: formData
       }
     });
@@ -2621,7 +2654,8 @@ function isAlertAbnormalRemark(val) {
     'kondisi baik', 'semua baik', 'kondisi aman', 'aman terkendali', 'sesuai standar', 
     'normal', 'lengkap', 'ok', 'dalam kondisi baik', 'berfungsi normal', 'aktif & valid', 
     'aktif dan valid', 'baik dan baru', 'baik dan lengkap', 'siap pakai', 'layak pakai', 
-    'bagus', 'terpasang baik', 'baik', 'aman', 'standar'
+    'bagus', 'terpasang baik', 'baik', 'aman', 'standar', 'diperiksa oleh admin hse',
+    'diperiksa oleh admin', 'diperiksa admin'
   ];
   if (normalPhrases.some(p => str === p || str.startsWith(p) || str.endsWith(p))) return false;
   return true;
@@ -2746,7 +2780,12 @@ function extractAlertsFromInspections(rows) {
           : (Array.isArray(inner.items_data) ? inner.items_data : [])));
     const formDate = r.tanggal || fd.tanggal || fd.inspection_date || r.inspection_date || inner.tanggal || inner.inspection_date || (r.created_at ? new Date(r.created_at).toISOString().split('T')[0] : new Date().toISOString().split('T')[0]);
     const rigName = r.rig_no || fd.rig_no || inner.rig_no || 'Rig BMS';
-    const defaultLokasi = r.lokasi || fd.lokasi || fd.location || inner.lokasi || inner.location || 'Area Rig Operasional';
+    const fdMeta = (fd.meta && typeof fd.meta === 'object') ? fd.meta : ((inner.meta && typeof inner.meta === 'object') ? inner.meta : {});
+    const rawHeaderLokasi = r.lokasi || fd.lokasi || fd.location || fd.rigLocation || fdMeta.lokasi || fdMeta.location || fdMeta.rigLocation || inner.lokasi || inner.location || '';
+    const defaultLokasi = (String(rawHeaderLokasi || '').trim() && String(rawHeaderLokasi).trim() !== 'Lokasi Rig') ? String(rawHeaderLokasi).trim() : '-';
+    const rawHeaderStatusRig = r.status_rig || fd.status_rig || fd.statusRig || fdMeta.statusRig || fdMeta.status_rig || inner.status_rig || inner.statusRig || '';
+    const defaultStatusRig = String(rawHeaderStatusRig || '').trim() || '-';
+    const lastInspDate = r.last_inspection_date || fd.last_inspection_date || fd.lastInspectionDate || fd.lastInspection || fdMeta.lastInspectionDate || fdMeta.last_inspection_date || fdMeta.lastInspection || inner.last_inspection_date || inner.lastInspectionDate || null;
     const hfoName = r.hfo_name || r.inspector_name || fd.inspectedByName || fd.hfoName || inner.inspectedByName || inner.hfoName || '';
     const toolPusherName = r.tool_pusher_name || r.acknowledged_by || fd.acknowledgedByName || fd.toolPusherName || inner.acknowledgedByName || inner.toolPusherName || '';
 
@@ -2770,9 +2809,13 @@ function extractAlertsFromInspections(rows) {
           if (hasBadParts || hasRemarks) {
             const isRusak = hasBadParts || remarks.toLowerCase().includes('rusak') || remarks.toLowerCase().includes('patah') || remarks.toLowerCase().includes('bocor');
             const unitLabel = `${item.type || 'APAR'} #${item.no || (idx + 1)}`;
-            const compDisplay = brokenParts.length > 0
+            let compDisplay = brokenParts.length > 0
               ? brokenParts.join(', ')
-              : (item.type || 'APAR');
+              : '';
+            if (!compDisplay) {
+              const fromRemark = extractPureComponentNames('', remarks, 'apar');
+              compDisplay = fromRemark.length > 0 ? fromRemark.join(', ') : 'Handle';
+            }
             const origForm = `APAR Inspection (${unitLabel})`;
             const noteDisplay = remarks || `Komponen ${brokenParts.join(', ')} dalam kondisi rusak / tidak layak pakai.`;
 
@@ -2780,6 +2823,7 @@ function extractAlertsFromInspections(rows) {
               id: `ALT-APAR-${r.id}-${item.id || item.no || idx + 1}`,
               inspectionId: r.id,
               tanggal: formDate,
+              lastInspectionDate: lastInspDate,
               rigNo: rigName,
               jenisInspeksi: ftClean.includes('hybrid') ? 'APAR Hybrid' : 'APAR Inspection',
               icon: 'Flame',
@@ -2787,7 +2831,9 @@ function extractAlertsFromInspections(rows) {
               formulirAsli: origForm,
               status: isRusak ? 'Rusak' : 'Perlu Perawatan',
               catatanTeknisi: noteDisplay,
-              lokasiArea: item.penempatan || defaultLokasi,
+              lokasiArea: defaultLokasi,
+              penempatan: String(item.penempatan || '').trim(),
+              statusRig: defaultStatusRig,
               tindakan: isRusak ? 'Penggantian Tabung / Komponen APAR' : 'Perawatan & Servis Berkala',
               prioritas: isRusak ? 'Tinggi' : 'Sedang',
               hfoName: hfoName,
@@ -2834,6 +2880,7 @@ function extractAlertsFromInspections(rows) {
               id: `ALT-EW-${r.id}-${item.id || item.no || idx + 1}`,
               inspectionId: r.id,
               tanggal: item.date || formDate,
+              lastInspectionDate: lastInspDate,
               rigNo: rigName,
               jenisInspeksi: 'Eye Wash & Shower Inspection',
               icon: 'Eye',
@@ -2841,7 +2888,9 @@ function extractAlertsFromInspections(rows) {
               formulirAsli: origForm,
               status: isRusak ? 'Rusak' : 'Perlu Perawatan',
               catatanTeknisi: noteDisplay,
-              lokasiArea: item.penempatan || defaultLokasi,
+              lokasiArea: defaultLokasi,
+              penempatan: String(item.penempatan || '').trim(),
+              statusRig: defaultStatusRig,
               tindakan: isRusak ? 'Flushing & Ganti Nozzle/Pipa Head' : 'Pembersihan & Pengurasan Air',
               prioritas: isRusak ? 'Tinggi' : 'Sedang',
               hfoName: hfoName,
@@ -2918,6 +2967,7 @@ function extractAlertsFromInspections(rows) {
               id: `ALT-HARNESS-${r.id}-${unit.id || unitIdx + 1}`,
               inspectionId: r.id,
               tanggal: unit.tanggal || formDate,
+              lastInspectionDate: lastInspDate,
               rigNo: rigName,
               jenisInspeksi: 'Full Body Harness Inspection',
               icon: 'Shield',
@@ -2925,7 +2975,9 @@ function extractAlertsFromInspections(rows) {
               formulirAsli: origForm,
               status: isRusak ? 'Rusak' : 'Perlu Perawatan',
               catatanTeknisi: noteDisplay,
-              lokasiArea: unit.lokasi || defaultLokasi,
+              lokasiArea: defaultLokasi,
+              penempatan: String(unit.lokasi || '').trim(),
+              statusRig: defaultStatusRig,
               tindakan: isRusak ? 'Karantina & Penggantian Unit Baru' : 'Pembersihan Anti-Karat & Evaluasi Afkir',
               prioritas: isRusak ? 'Tinggi' : 'Sedang',
               hfoName: hfoName,
@@ -2955,6 +3007,7 @@ function extractAlertsFromInspections(rows) {
               id: `ALT-P3K-${r.id}-${item.id || item.no || idx + 1}`,
               inspectionId: r.id,
               tanggal: formDate,
+              lastInspectionDate: lastInspDate,
               rigNo: rigName,
               jenisInspeksi: 'First Aid Box Inspection',
               icon: 'HeartPulse',
@@ -2963,6 +3016,8 @@ function extractAlertsFromInspections(rows) {
               status: isRusak ? 'Rusak' : 'Perlu Perawatan',
               catatanTeknisi: temuan || `Kondisi ${compName} tidak memenuhi standar kelengkapan atau kedaluwarsa.`,
               lokasiArea: defaultLokasi,
+              penempatan: '',
+              statusRig: defaultStatusRig,
               tindakan: isRusak ? 'Penggantian Kotak / Fasilitas P3K' : 'Restock Paket Obat Standar B',
               prioritas: isRusak ? 'Tinggi' : 'Sedang',
               hfoName: hfoName,
@@ -3000,6 +3055,7 @@ function extractAlertsFromInspections(rows) {
               id: `ALT-SCBA-${r.id}-${item.id || item.no || idx + 1}`,
               inspectionId: r.id,
               tanggal: formDate,
+              lastInspectionDate: lastInspDate,
               rigNo: rigName,
               jenisInspeksi: 'SCBA Inspection',
               icon: 'Wind',
@@ -3007,7 +3063,9 @@ function extractAlertsFromInspections(rows) {
               formulirAsli: origForm,
               status: isRusak ? 'Rusak' : 'Perlu Perawatan',
               catatanTeknisi: noteDisplay,
-              lokasiArea: item.penempatan || defaultLokasi,
+              lokasiArea: defaultLokasi,
+              penempatan: String(item.penempatan || '').trim(),
+              statusRig: defaultStatusRig,
               tindakan: isRusak ? 'Ganti Seal O-Ring & Hydrotest Silinder' : 'Pengisian Tekanan & Servis Berkala',
               prioritas: isRusak ? 'Tinggi' : 'Sedang',
               hfoName: hfoName,
@@ -3037,6 +3095,7 @@ function extractAlertsFromInspections(rows) {
               id: `ALT-SPILL-${r.id}-${item.id || idx + 1}`,
               inspectionId: r.id,
               tanggal: formDate,
+              lastInspectionDate: lastInspDate,
               rigNo: rigName,
               jenisInspeksi: 'Spill Kit Inspection',
               icon: 'Box',
@@ -3045,6 +3104,8 @@ function extractAlertsFromInspections(rows) {
               status: isRusak ? 'Rusak' : 'Perlu Perawatan',
               catatanTeknisi: temuan || `Item wadah/isi ${compName} tidak lengkap atau rusak.`,
               lokasiArea: defaultLokasi,
+              penempatan: '',
+              statusRig: defaultStatusRig,
               tindakan: isRusak ? 'Penggantian Box Spill Kit' : 'Penambahan Absorbent Boom / Restock Isi',
               prioritas: isRusak ? 'Tinggi' : 'Sedang',
               hfoName: hfoName,
@@ -3073,6 +3134,7 @@ function extractAlertsFromInspections(rows) {
               id: `ALT-STRETCHER-${r.id}-${item.id || idx + 1}`,
               inspectionId: r.id,
               tanggal: formDate,
+              lastInspectionDate: lastInspDate,
               rigNo: rigName,
               jenisInspeksi: 'Stretcher Inspection',
               icon: 'Activity',
@@ -3081,6 +3143,8 @@ function extractAlertsFromInspections(rows) {
               status: isRusak ? 'Rusak' : 'Perlu Perawatan',
               catatanTeknisi: remarks || item.text || 'Kondisi tandu atau perlengkapan sabuk pengaman bermasalah.',
               lokasiArea: defaultLokasi,
+              penempatan: '',
+              statusRig: defaultStatusRig,
               tindakan: isRusak ? 'Ganti Harness Strap Tandu' : 'Pembersihan & Penataan Akses Tandu',
               prioritas: isRusak ? 'Tinggi' : 'Sedang',
               hfoName: hfoName,
@@ -3130,6 +3194,7 @@ function extractAlertsFromInspections(rows) {
               id: `ALT-APD-${r.id}-${item.id || idx + 1}`,
               inspectionId: r.id,
               tanggal: formDate,
+              lastInspectionDate: lastInspDate,
               rigNo: rigName,
               jenisInspeksi: 'PPE / APD Inspection',
               icon: 'ShieldAlert',
@@ -3138,6 +3203,8 @@ function extractAlertsFromInspections(rows) {
               status: isRusak ? 'Rusak' : 'Perlu Perawatan',
               catatanTeknisi: noteDisplay,
               lokasiArea: defaultLokasi,
+              penempatan: '',
+              statusRig: defaultStatusRig,
               tindakan: 'Penerbitan APD Baru & Edukasi Keselamatan',
               prioritas: isRusak ? 'Tinggi' : 'Sedang',
               hfoName: hfoName,
@@ -3176,6 +3243,7 @@ function extractAlertsFromInspections(rows) {
               id: `ALT-OXI-${r.id}-${item.id || idx + 1}`,
               inspectionId: r.id,
               tanggal: formDate,
+              lastInspectionDate: lastInspDate,
               rigNo: rigName,
               jenisInspeksi: 'Oxygen Inspection',
               icon: 'Cylinder',
@@ -3183,7 +3251,9 @@ function extractAlertsFromInspections(rows) {
               formulirAsli: origForm,
               status: isRusak ? 'Rusak' : 'Perlu Perawatan',
               catatanTeknisi: noteDisplay,
-              lokasiArea: item.penempatan || defaultLokasi,
+              lokasiArea: defaultLokasi,
+              penempatan: String(item.penempatan || '').trim(),
+              statusRig: defaultStatusRig,
               tindakan: isRusak ? 'Hydrotest Silinder & Ganti Regulator' : 'Refill Oksigen & Pengecekan Katup',
               prioritas: isRusak ? 'Tinggi' : 'Sedang',
               hfoName: hfoName,
@@ -3201,19 +3271,28 @@ function extractAlertsFromInspections(rows) {
         : (Array.isArray(fd.rows) ? fd.rows : (Array.isArray(fd.tableData) ? fd.tableData : []));
 
       if (Array.isArray(gridItems)) {
+        const metaSkipKeys = new Set(['id', 'no', 'col_no', 'col_item', 'item', 'komponen', 'nama', 'name', 'penempatan', 'lokasi', 'location', 'col_location', 'col_lokasi', 'col_notes', 'notes', 'catatan', 'remarks', 'temuan', 'col_findings', 'type', 'unit', 'stdQty', 'qty']);
         gridItems.forEach((item, idx) => {
           const condVal = item.col_cond || item.kondisi || item.condition || item.status || '';
-          const remarkVal = String(item.col_findings || item.temuan || item.remarks || item.catatan || '').trim();
-          const isBad = isAlertBadValue(condVal);
+          const badCols = [];
+          Object.entries(item || {}).forEach(([k, v]) => {
+            if (!metaSkipKeys.has(k) && isAlertBadValue(v)) {
+              badCols.push(k);
+            }
+          });
+          const remarkVal = String(item.col_findings || item.col_notes || item.temuan || item.remarks || item.catatan || item.notes || '').trim();
+          const isBad = isAlertBadValue(condVal) || badCols.length > 0;
           const hasRemark = isAlertAbnormalRemark(remarkVal);
 
           if (isBad || hasRemark) {
             const isRusak = isBad || remarkVal.toLowerCase().includes('rusak') || remarkVal.toLowerCase().includes('patah');
             const origForm = r.form_type || 'Custom Form Inspection';
+            const rowPenempatan = String(item.penempatan || item.col_location || item.col_lokasi || item.location || '').trim();
             alerts.push({
               id: `ALT-DYN-${r.id}-${item.id || item.no || idx + 1}`,
               inspectionId: r.id,
               tanggal: formDate,
+              lastInspectionDate: lastInspDate,
               rigNo: rigName,
               jenisInspeksi: r.form_type || 'Custom Form Inspection',
               icon: 'AlertTriangle',
@@ -3222,6 +3301,8 @@ function extractAlertsFromInspections(rows) {
               status: isRusak ? 'Rusak' : 'Perlu Perawatan',
               catatanTeknisi: remarkVal || `Item terdeteksi memiliki anomali atau kondisi abnormal.`,
               lokasiArea: defaultLokasi,
+              penempatan: rowPenempatan,
+              statusRig: defaultStatusRig,
               tindakan: isRusak ? 'Tindakan Perbaikan / Penggantian' : 'Tindakan Perawatan Berkala',
               prioritas: isRusak ? 'Tinggi' : 'Sedang',
               hfoName: hfoName,
@@ -3236,66 +3317,100 @@ function extractAlertsFromInspections(rows) {
   return alerts;
 }
 
-async function syncAlertsToDatabase(dbOrPool) {
+async function syncAlertsToDatabase(dbOrPool, options = {}) {
+  const { inspectionId = null, throwOnError = false } = options || {};
   try {
-    const [rows] = await dbOrPool.query(`
-      SELECT id, form_type, form_code, rig_no, tanggal, lokasi, status_rig, 
+    let querySql = `
+      SELECT id, form_type, form_code, rig_no, tanggal, last_inspection_date, lokasi, status_rig, 
              rekomendasi, hfo_name, tool_pusher_name, status, form_data, created_at, updated_at
       FROM inspections
-      ORDER BY updated_at DESC, created_at DESC
-    `);
+    `;
+    const queryParams = [];
+    if (inspectionId !== null && inspectionId !== undefined) {
+      querySql += ` WHERE id = ?`;
+      queryParams.push(inspectionId);
+    } else {
+      querySql += ` ORDER BY updated_at DESC, created_at DESC`;
+    }
+
+    const [rows] = await dbOrPool.query(querySql, queryParams);
     const alerts = extractAlertsFromInspections(rows);
 
     // 1. Masukkan atau perbarui alert aktif (status_alert, bukti_foto, dikirim_oleh tidak akan tertimpa jika sudah ada)
     for (const a of alerts) {
+      const safeId = String(a.id || '').slice(0, 100);
+      const safeRig = String(a.rigNo || '').slice(0, 100);
+      const safeType = String(a.jenisInspeksi || '').slice(0, 100);
+      const safeTanggal = String(a.tanggal || '').slice(0, 50);
+      const safeLastInsp = a.lastInspectionDate ? String(a.lastInspectionDate).slice(0, 50) : null;
+      const safeKomp = String(a.komponenAlat || 'Item Rusak').slice(0, 250);
+      const safeKondisi = String(a.status || 'Rusak').slice(0, 100);
+      const safeLokasi = String(a.lokasiArea || '-').slice(0, 250);
+      const safePenempatan = String(a.penempatan || '').slice(0, 250);
+      const safeStatusRig = String(a.statusRig || '-').slice(0, 100);
+      const safeFormAsli = String(a.formulirAsli || a.jenisInspeksi || '').slice(0, 250);
+      const safeTindakan = String(a.tindakan || '').slice(0, 250);
+      const safePrioritas = String(a.prioritas || 'Sedang').slice(0, 50);
+      const safeHfo = a.hfoName ? String(a.hfoName).slice(0, 150) : null;
+      const safeIcon = String(a.icon || 'AlertTriangle').slice(0, 50);
+
       await dbOrPool.query(`
         INSERT INTO inspection_alerts (
-          id, inspection_id, rig_no, form_type, tanggal, komponen_alat, 
-          kondisi, catatan_temuan, lokasi_area, formulir_asli, tindakan_rekomendasi, 
+          id, inspection_id, rig_no, form_type, tanggal, last_inspection_date, komponen_alat, 
+          kondisi, catatan_temuan, lokasi_area, penempatan, status_rig, formulir_asli, tindakan_rekomendasi, 
           prioritas, hfo_name, icon, status_alert
-        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN')
+        ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'OPEN')
         ON DUPLICATE KEY UPDATE
           form_type = VALUES(form_type),
           formulir_asli = VALUES(formulir_asli),
           tanggal = VALUES(tanggal),
+          last_inspection_date = VALUES(last_inspection_date),
           komponen_alat = VALUES(komponen_alat),
           kondisi = VALUES(kondisi),
           catatan_temuan = VALUES(catatan_temuan),
           lokasi_area = VALUES(lokasi_area),
-          formulir_asli = VALUES(formulir_asli),
+          penempatan = VALUES(penempatan),
+          status_rig = VALUES(status_rig),
           tindakan_rekomendasi = VALUES(tindakan_rekomendasi),
           prioritas = VALUES(prioritas),
           hfo_name = VALUES(hfo_name),
           icon = VALUES(icon)
       `, [
-        a.id,
+        safeId,
         a.inspectionId,
-        a.rigNo,
-        a.jenisInspeksi,
-        a.tanggal,
-        a.komponenAlat,
-        a.status,
-        a.catatanTeknisi,
-        a.lokasiArea,
-        a.formulirAsli || a.jenisInspeksi,
-        a.tindakan,
-        a.prioritas,
-        a.hfoName,
-        a.icon
+        safeRig,
+        safeType,
+        safeTanggal,
+        safeLastInsp,
+        safeKomp,
+        safeKondisi,
+        a.catatanTeknisi || '',
+        safeLokasi,
+        safePenempatan,
+        safeStatusRig,
+        safeFormAsli,
+        safeTindakan,
+        safePrioritas,
+        safeHfo,
+        safeIcon
       ]);
     }
 
     // 2. Pembersihan alert: Jika item di form inspeksi sudah diperbaiki kembali menjadi normal (✓/Baik), auto-resolve/delete
-    const [existingAlerts] = await dbOrPool.query('SELECT id, inspection_id, status_alert FROM inspection_alerts');
-    const activeAlertIdSet = new Set(alerts.map(a => a.id));
+    let existingSql = 'SELECT id, inspection_id, status_alert FROM inspection_alerts';
+    const existingParams = [];
+    if (inspectionId !== null && inspectionId !== undefined) {
+      existingSql += ' WHERE inspection_id = ?';
+      existingParams.push(inspectionId);
+    }
+    const [existingAlerts] = await dbOrPool.query(existingSql, existingParams);
+    const activeAlertIdSet = new Set(alerts.map(a => String(a.id || '').slice(0, 100)));
 
     for (const ea of existingAlerts) {
       if (ea.inspection_id && !activeAlertIdSet.has(ea.id)) {
         if (ea.status_alert === 'OPEN') {
-          // Belum pernah diproses dan di form sekarang sudah normal -> Hapus dari alert
           await dbOrPool.query('DELETE FROM inspection_alerts WHERE id = ?', [ea.id]);
         } else if (ea.status_alert !== 'CLOSED') {
-          // Pernah diproses (IN_PROGRESS / PENDING_REVIEW / REJECTED) dan di form sekarang sudah normal -> Selesaikan (CLOSED)
           await dbOrPool.query(`
             UPDATE inspection_alerts 
             SET status_alert = 'CLOSED', 
@@ -3306,13 +3421,16 @@ async function syncAlertsToDatabase(dbOrPool) {
         }
       }
     }
+    return alerts.length;
   } catch (err) {
     console.error('Error syncing alerts to database:', err.message);
+    if (throwOnError) throw err;
+    return 0;
   }
 }
 
 // ── 8.2 ENDPOINT ALERT TEMUAN RUSAK DENGAN CLOSED-LOOP VERIFICATION ──
-app.get('/api/inspections/alerts', async (req, res) => {
+const handleGetInspectionAlerts = async (req, res) => {
   try {
     const { rig_no, status, status_alert, search } = req.query;
 
@@ -3320,14 +3438,18 @@ app.get('/api/inspections/alerts', async (req, res) => {
     await syncAlertsToDatabase(pool);
 
     let sql = `
-      SELECT ia.id, ia.inspection_id, ia.rig_no, ia.form_type, ia.tanggal, ia.komponen_alat,
-             ia.kondisi, ia.catatan_temuan, ia.lokasi_area, ia.formulir_asli, ia.tindakan_rekomendasi,
+      SELECT ia.id, ia.inspection_id, ia.rig_no, ia.form_type, ia.tanggal, ia.last_inspection_date, ia.komponen_alat,
+             ia.kondisi, ia.catatan_temuan, ia.lokasi_area, ia.penempatan, ia.status_rig, ia.formulir_asli, ia.tindakan_rekomendasi,
              ia.prioritas, ia.hfo_name, ia.icon, ia.bukti_foto, ia.tanggal_perbaikan,
              ia.catatan_perbaikan, ia.diperbaiki_oleh, ia.dikirim_oleh, ia.tanggal_kirim,
              ia.catatan_pengiriman, ia.status_alert, ia.alasan_reject,
              ia.diverifikasi_oleh, ia.tanggal_verifikasi, ia.created_at, ia.updated_at,
              COALESCE(i.form_code, '') AS form_code,
-             i.period AS inspection_period
+             i.period AS inspection_period,
+             i.lokasi AS parent_lokasi,
+             i.status_rig AS parent_status_rig,
+             i.last_inspection_date AS parent_last_inspection_date,
+             i.form_data AS parent_form_data
       FROM inspection_alerts ia
       LEFT JOIN inspections i ON ia.inspection_id = i.id
       WHERE 1=1
@@ -3361,8 +3483,8 @@ app.get('/api/inspections/alerts', async (req, res) => {
     // Filter Search
     if (search && search.trim()) {
       const q = `%${search.trim()}%`;
-      sql += ' AND (ia.rig_no LIKE ? OR ia.form_type LIKE ? OR ia.komponen_alat LIKE ? OR ia.catatan_temuan LIKE ? OR ia.lokasi_area LIKE ?)';
-      params.push(q, q, q, q, q);
+      sql += ' AND (ia.rig_no LIKE ? OR ia.form_type LIKE ? OR ia.komponen_alat LIKE ? OR ia.catatan_temuan LIKE ? OR ia.lokasi_area LIKE ? OR COALESCE(ia.penempatan, "") LIKE ? OR COALESCE(i.lokasi, "") LIKE ?)';
+      params.push(q, q, q, q, q, q, q);
     }
 
     sql += ' ORDER BY CASE WHEN ia.status_alert = "PENDING_REVIEW" THEN 1 WHEN ia.status_alert = "IN_PROGRESS" THEN 2 WHEN ia.status_alert = "OPEN" THEN 3 WHEN ia.status_alert = "REJECTED" THEN 4 ELSE 5 END, ia.updated_at DESC, ia.created_at DESC';
@@ -3422,6 +3544,17 @@ app.get('/api/inspections/alerts', async (req, res) => {
         m = d.getMonth() + 1;
       }
 
+      let pFd = r.parent_form_data || {};
+      if (typeof pFd === 'string') {
+        try { pFd = JSON.parse(pFd); } catch (e) { pFd = {}; }
+      }
+      const pMeta = (pFd && pFd.meta && typeof pFd.meta === 'object') ? pFd.meta : {};
+      const rawResolvedLokasi = r.parent_lokasi || pMeta.lokasi || pMeta.location || pMeta.rigLocation || pFd.lokasi || pFd.location || r.lokasi_area || '';
+      const lokasiClean = String(rawResolvedLokasi || '').trim();
+      const resolvedLokasi = (lokasiClean && lokasiClean !== 'Lokasi Rig' && lokasiClean !== 'Area Rig Operasional') ? lokasiClean : '-';
+      const resolvedStatusRig = String(r.parent_status_rig || pMeta.statusRig || pMeta.status_rig || pFd.status_rig || pFd.statusRig || r.status_rig || '').trim() || '-';
+      const resolvedLastInsp = r.parent_last_inspection_date || pMeta.lastInspectionDate || pMeta.last_inspection_date || pMeta.lastInspection || pFd.last_inspection_date || pFd.lastInspectionDate || r.last_inspection_date || null;
+
       return {
         id: r.id,
         inspectionId: r.inspection_id,
@@ -3429,6 +3562,8 @@ app.get('/api/inspections/alerts', async (req, res) => {
         tanggal: r.tanggal,
         inspection_date: r.tanggal,
         inspectionDate: r.tanggal,
+        lastInspectionDate: resolvedLastInsp,
+        last_inspection_date: resolvedLastInsp,
         month: m,
         year: y,
         rigNo: r.rig_no,
@@ -3446,8 +3581,12 @@ app.get('/api/inspections/alerts', async (req, res) => {
         kondisi: r.kondisi,
         catatanTeknisi: r.catatan_temuan,
         catatan_temuan: r.catatan_temuan,
-        lokasiArea: r.lokasi_area,
-        lokasi_area: r.lokasi_area,
+        lokasiArea: resolvedLokasi,
+        lokasi_area: resolvedLokasi,
+        lokasi: resolvedLokasi,
+        penempatan: r.penempatan || '',
+        statusRig: resolvedStatusRig,
+        status_rig: resolvedStatusRig,
         formulirAsli: r.formulir_asli || r.form_type,
         formulir_asli: r.formulir_asli || r.form_type,
         tindakan: r.tindakan_rekomendasi,
@@ -3501,7 +3640,10 @@ app.get('/api/inspections/alerts', async (req, res) => {
     console.error('Error in /api/inspections/alerts:', err);
     return res.status(500).json({ success: false, message: 'Gagal mengambil data alert inspeksi: ' + err.message });
   }
-});
+};
+
+app.get('/api/inspections/alerts', handleGetInspectionAlerts);
+app.get('/api/alerts', handleGetInspectionAlerts);
 
 // ── 8.2B ENDPOINT DISPATCH BARANG PENGGANTI OLEH ADMIN (OPEN -> IN_PROGRESS) ──
 const handleAlertDispatch = async (req, res) => {
@@ -3665,7 +3807,7 @@ app.put('/api/inspections/alerts/:id/verify', handleAlertVerification);
 app.post('/api/inspections/alerts/:id/verify', handleAlertVerification);
 
 // Ambil daftar riwayat inspeksi
-app.get('/api/inspections', async (req, res) => {
+const handleGetInspections = async (req, res) => {
   try {
     const { rig_no, form_type, month, year, period, status } = req.query;
     let query = 'SELECT * FROM inspections WHERE 1=1';
@@ -3677,8 +3819,26 @@ app.get('/api/inspections', async (req, res) => {
     }
 
     if (form_type && form_type !== 'all') {
-      query += ' AND form_type = ?';
-      params.push(form_type);
+      const FORM_TYPE_FILTER_ALIASES = {
+        apar: ['apar', 'apar_standar', 'apar_hybrid', 'APAR Inspection', 'APAR Inspection Form'],
+        apd: ['apd', 'ppe', 'Inspeksi V&V Alat Pelindung Diri'],
+        eyewash: ['eyewash', 'eyewash_standar', 'eyewash_hybrid', 'Shower & Eye Wash Inspection Form'],
+        firstaid: ['firstaid', 'first_aid', 'First Aid Kits Monthly Inspection Form'],
+        harness: ['harness', 'Full Body Harness & Lanyard'],
+        oxigent: ['oxigent', 'oxygen', 'Oxigent Monthly Inspection Form'],
+        scba: ['scba', 'SCBA Monthly Inspection Form', 'SCBA Monthly Form'],
+        spillkit: ['spillkit', 'spill_kit', 'Spill Kit Inspection Form'],
+        stretcher: ['stretcher', 'Monthly Stretcher Inspection Form']
+      };
+      const aliasList = FORM_TYPE_FILTER_ALIASES[String(form_type).toLowerCase()];
+      if (aliasList && aliasList.length > 0) {
+        const placeholders = aliasList.map(() => '?').join(', ');
+        query += ` AND LOWER(form_type) IN (${placeholders})`;
+        params.push(...aliasList.map(v => v.toLowerCase()));
+      } else {
+        query += ' AND form_type = ?';
+        params.push(form_type);
+      }
     }
 
     if (period && period !== 'all' && period.includes('-')) {
@@ -3707,11 +3867,11 @@ app.get('/api/inspections', async (req, res) => {
     }
 
     if (status && status !== 'all') {
-      query += ' AND status = ?';
-      params.push(status);
+      query += ' AND LOWER(status) = ?';
+      params.push(String(status).trim().toLowerCase());
     }
 
-    query += ' ORDER BY updated_at DESC, created_at DESC LIMIT 300';
+    query += ' ORDER BY updated_at DESC, created_at DESC LIMIT 1000';
     const [rows] = await pool.query(query, params);
 
     const parsedRows = rows.map(r => {
@@ -3721,7 +3881,17 @@ app.get('/api/inspections', async (req, res) => {
           fd = JSON.parse(fd);
         } catch (e) {}
       }
-      return { ...r, form_data: fd };
+      const fdMeta = (fd && fd.meta && typeof fd.meta === 'object') ? fd.meta : {};
+      const resolvedLokasi = r.lokasi || fdMeta.lokasi || fd?.lokasi || null;
+      const resolvedStatusRig = r.status_rig || fdMeta.statusRig || fdMeta.status_rig || fd?.status_rig || null;
+      const resolvedLastInsp = r.last_inspection_date || fd?.last_inspection_date || fdMeta.lastInspectionDate || fdMeta.lastInspection || fd?.lastInspectionDate || null;
+      return {
+        ...r,
+        lokasi: resolvedLokasi,
+        status_rig: resolvedStatusRig,
+        last_inspection_date: resolvedLastInsp,
+        form_data: fd
+      };
     });
 
     res.json({ success: true, data: parsedRows });
@@ -3729,10 +3899,13 @@ app.get('/api/inspections', async (req, res) => {
     console.error('Error fetching inspections:', err);
     res.status(500).json({ success: false, message: 'Gagal mengambil data inspeksi', error: err.message });
   }
-});
+};
+
+app.get('/api/inspections', handleGetInspections);
+app.get('/api/dynamic-inspections', handleGetInspections);
 
 // Detail 1 inspeksi
-app.get('/api/inspections/:id', async (req, res) => {
+const handleGetInspectionById = async (req, res) => {
   try {
     const [rows] = await pool.query('SELECT * FROM inspections WHERE id = ?', [req.params.id]);
     if (rows.length === 0) {
@@ -3747,15 +3920,33 @@ app.get('/api/inspections/:id', async (req, res) => {
       } catch (e) {}
     }
 
-    res.json({ success: true, data: { ...row, form_data: formData } });
+    const fdMeta = (formData && formData.meta && typeof formData.meta === 'object') ? formData.meta : {};
+    const resolvedLokasi = row.lokasi || fdMeta.lokasi || formData?.lokasi || null;
+    const resolvedStatusRig = row.status_rig || fdMeta.statusRig || fdMeta.status_rig || formData?.status_rig || null;
+    const resolvedLastInsp = row.last_inspection_date || formData?.last_inspection_date || fdMeta.lastInspectionDate || fdMeta.lastInspection || '';
+
+    res.json({
+      success: true,
+      data: {
+        ...row,
+        lokasi: resolvedLokasi,
+        status_rig: resolvedStatusRig,
+        last_inspection_date: resolvedLastInsp,
+        form_data: formData
+      }
+    });
   } catch (err) {
     console.error('Error fetching inspection by ID:', err);
     res.status(500).json({ success: false, message: 'Gagal mengambil data inspeksi', error: err.message });
   }
-});
+};
 
-// SIMPAN ATAU UPDATE INSPEKSI (SUBMIT FORM / AUTO-SAVE DRAFT)
-app.post('/api/inspections', async (req, res) => {
+app.get('/api/inspections/:id', handleGetInspectionById);
+app.get('/api/dynamic-inspections/:id', handleGetInspectionById);
+
+// SIMPAN ATAU UPDATE INSPEKSI (SUBMIT FORM / AUTO-SAVE DRAFT) — TRANSAKSIONAL & ATOMIK
+const handleSaveInspection = async (req, res) => {
+  let txConn = null;
   try {
     const payload = req.body;
 
@@ -3774,18 +3965,75 @@ app.post('/api/inspections', async (req, res) => {
       }
     }
 
-    const form_type = payload.form_type || 'Unknown Form';
+    const form_type = payload.form_type || payload.form_id || 'Unknown Form';
     const form_code = payload.form_code || null;
-    const rig_no = payload.rig_no || payload.rig_no_dept || null;
-    const tanggal = payload.tanggal || payload.inspection_date || payload.period || new Date().toISOString().split('T')[0];
-    const lokasi = payload.lokasi || payload.rig_location || null;
-    const status_rig = payload.status_rig || null;
-    const rekomendasi = payload.rekomendasi || payload.remark || null;
-    const status = payload.status === 'submitted' ? 'submitted' : 'draft';
+    const rig_no = payload.rig_no || payload.rig || payload.rig_no_dept || payload.meta?.rigNo || payload.meta?.rigNoDept || null;
+    const periodFromParts = (payload.year && payload.month)
+      ? `${parseInt(payload.year, 10)}-${String(parseInt(payload.month, 10)).padStart(2, '0')}`
+      : null;
+    const tanggal = payload.tanggal || payload.inspection_date || payload.inspectionDate || payload.meta?.tanggal || payload.meta?.inspectionDate || payload.period || periodFromParts || new Date().toISOString().split('T')[0];
+    const dateIsoMatch = String(tanggal || '').trim().match(/^(\d{4}-\d{2})/);
+    const periodToSave = dateIsoMatch
+      ? dateIsoMatch[1]
+      : (payload.period && /^\d{4}-\d{2}$/.test(String(payload.period)) ? String(payload.period) : periodFromParts);
+    const lokasi = payload.lokasi || payload.location || payload.rig_location || payload.meta?.lokasi || payload.meta?.rigLocation || null;
+    const status_rig = payload.status_rig || payload.statusRig || payload.meta?.statusRig || payload.meta?.status_rig || null;
+    const rekomendasi = payload.rekomendasi ?? payload.remark ?? payload.notes ?? payload.remarks ?? payload.meta?.rekomendasi ?? null;
+    const status = String(payload.status || '').trim().toLowerCase() === 'submitted' ? 'submitted' : 'draft';
+
+    let resolvedItems = payload.items;
+    if (!resolvedItems && payload.items_json) {
+      try { resolvedItems = typeof payload.items_json === 'string' ? JSON.parse(payload.items_json) : payload.items_json; } catch (e) {}
+    }
+    if (!resolvedItems && payload.checklist_data) {
+      try { resolvedItems = typeof payload.checklist_data === 'string' ? JSON.parse(payload.checklist_data) : payload.checklist_data; } catch (e) {}
+    }
+    const mergedSignatures = {
+      ...(payload.signatures && typeof payload.signatures === 'object' ? payload.signatures : {}),
+      ...(payload.meta?.signatures && typeof payload.meta.signatures === 'object' ? payload.meta.signatures : {}),
+      ...(payload.inspected_by_signature ? { hfo: typeof payload.inspected_by_signature === 'object' ? payload.inspected_by_signature : { image: payload.inspected_by_signature } } : {}),
+      ...(payload.acknowledged_by_signature ? { toolpush: typeof payload.acknowledged_by_signature === 'object' ? payload.acknowledged_by_signature : { image: payload.acknowledged_by_signature } } : {})
+    };
+
+    const normalizedPayload = {
+      ...payload,
+      rig_no,
+      form_type,
+      form_code,
+      tanggal,
+      period: periodToSave || payload.period || null,
+      lokasi: lokasi || '',
+      status_rig: status_rig || '',
+      rekomendasi: rekomendasi || '',
+      ...(resolvedItems ? { items: resolvedItems } : {}),
+      meta: {
+        ...(payload.meta && typeof payload.meta === 'object' ? payload.meta : {}),
+        rigNo: payload.meta?.rigNo || rig_no,
+        tanggal,
+        inspectionDate: payload.meta?.inspectionDate || tanggal,
+        period: periodToSave || payload.meta?.period || payload.period || null,
+        lokasi: payload.meta?.lokasi ?? lokasi ?? '',
+        statusRig: payload.meta?.statusRig ?? status_rig ?? '',
+        rekomendasi: payload.meta?.rekomendasi ?? rekomendasi ?? '',
+        signatures: mergedSignatures
+      }
+    };
 
     // Validasi Data Esensial
     if (!rig_no) {
       return res.status(400).json({ success: false, message: 'Nomor Rig (rig_no) wajib disertakan dalam pengisian inspeksi!' });
+    }
+
+    // Validasi Wajib Header Saat Submit Final (SUBMITTED)
+    if (status === 'submitted') {
+      const lokasiTrim = lokasi ? String(lokasi).trim() : '';
+      const statusRigTrim = status_rig ? String(status_rig).trim() : '';
+      if (!lokasiTrim || !statusRigTrim) {
+        return res.status(400).json({
+          success: false,
+          message: 'Mohon lengkapi field wajib (Lokasi dan Status Rig) pada bagian header sebelum mengirim formulir.'
+        });
+      }
     }
 
     // Role-Based Access Control (RBAC): Cegah manipulasi rig lain oleh user karyawan
@@ -3806,6 +4054,7 @@ app.post('/api/inspections', async (req, res) => {
       || payload.inspected_by 
       || payload.inspected_by_name 
       || payload.derrickman_name 
+      || payload.wsr_name 
       || payload.meta?.signatures?.hfo?.name
       || payload.meta?.signatures?.wfo?.name
       || payload.meta?.signatures?.user?.name
@@ -3816,15 +4065,28 @@ app.post('/api/inspections', async (req, res) => {
       || payload.hes_coordinator_name 
       || payload.acknowledged_by 
       || payload.acknowledged_by_name 
-      || payload.wsr_name 
       || payload.meta?.signatures?.derickman?.name
       || payload.meta?.signatures?.toolpush?.name
+      || null;
+
+    const lastInspectionDate = payload.last_inspection_date 
+      || payload.lastInspectionDate 
+      || payload.lastInspection 
+      || payload.meta?.lastInspectionDate 
+      || payload.meta?.lastInspection 
+      || payload.meta?.last_inspection_date
       || null;
 
     // Validasi Submit Final: Tidak boleh kosong field esensial
     if (status === 'submitted') {
       if (!tanggal || String(tanggal).trim().length < 4) {
         return res.status(400).json({ success: false, message: 'Validasi Gagal: Tanggal inspeksi wajib diisi sebelum submit final!' });
+      }
+      if (!lastInspectionDate || String(lastInspectionDate).trim().length < 4) {
+        return res.status(400).json({
+          success: false,
+          message: 'Validasi Gagal: Tanggal Pemeriksaan Terakhir (Last Inspection Date) wajib diisi sebelum formulir dapat disubmit.'
+        });
       }
       if (!hfo_name && !tool_pusher_name) {
         return res.status(400).json({ success: false, message: 'Validasi Gagal: Nama penanggung jawab (Pemeriksa atau Tool Pusher) wajib diisi sebelum submit final!' });
@@ -3853,22 +4115,28 @@ app.post('/api/inspections', async (req, res) => {
       }
     }
 
-    const formDataJson = JSON.stringify(payload);
+    const formDataJson = JSON.stringify(normalizedPayload);
+
+    txConn = await pool.getConnection();
+    await txConn.beginTransaction();
 
     let existingId = payload.id || null;
 
-    if (!existingId && rig_no && tanggal) {
-      const dateParts = String(tanggal).split('-');
-      if (dateParts.length >= 2) {
-        const yearMonth = `${dateParts[0]}-${dateParts[1]}`;
+    if (!existingId && rig_no && (periodToSave || tanggal)) {
+      const yearMonth = periodToSave || (String(tanggal).split('-').slice(0, 2).join('-'));
+      if (yearMonth && /^\d{4}-\d{2}$/.test(yearMonth)) {
         const normTargetRig = normalizeRig(rig_no);
-        const [existing] = await pool.query(`
-          SELECT id, status, rig_no, form_type FROM inspections 
-          WHERE (tanggal LIKE ? OR DATE_FORMAT(created_at, '%Y-%m') = ?)
+        const [existing] = await txConn.query(`
+          SELECT id, status, rig_no, form_type, period, tanggal FROM inspections 
+          WHERE (
+            period = ?
+            OR ((period IS NULL OR period = '') AND (tanggal LIKE ? OR DATE_FORMAT(created_at, '%Y-%m') = ?))
+          )
           ORDER BY updated_at DESC, id DESC
-        `, [`${yearMonth}%`, yearMonth]);
+          FOR UPDATE
+        `, [yearMonth, `${yearMonth}%`, yearMonth]);
 
-        const found = existing.find(r => {
+        const matchingExisting = existing.filter(r => {
           const rRig = normalizeRig(r.rig_no);
           if (rRig !== normTargetRig && !rRig.endsWith(normTargetRig)) return false;
 
@@ -3887,6 +4155,8 @@ app.post('/api/inspections', async (req, res) => {
           return matchForm(r.form_type) === matchForm(form_type);
         });
 
+        const found = matchingExisting.find(r => String(r.status || '').toLowerCase() === 'submitted') || matchingExisting[0];
+
         if (found) {
           existingId = found.id;
         }
@@ -3898,7 +4168,7 @@ app.post('/api/inspections', async (req, res) => {
         ? (authenticatedUser.role === 'admin' || authenticatedUser.username === 'admin_besmindo') 
         : (payload.user_role === 'admin' || payload.role === 'admin' || payload.is_admin === true);
 
-      const [check] = await pool.query('SELECT status, status_laporan, catatan_admin FROM inspections WHERE id = ?', [existingId]);
+      const [check] = await txConn.query('SELECT status, status_laporan, catatan_admin FROM inspections WHERE id = ? FOR UPDATE', [existingId]);
       
       const currentStatus = check.length > 0 ? check[0].status : 'draft';
       const currentStatusLaporan = check.length > 0 ? (check[0].status_laporan || 'Draft') : 'Draft';
@@ -3907,6 +4177,9 @@ app.post('/api/inspections', async (req, res) => {
       // ANTI-BYPASS SERVER-SIDE SECURITY CHECK:
       // Jika status di database sudah SUBMITTED dan request bukan dari Admin, TOLAK DENGAN HTTP 403 FORBIDDEN!
       if (check.length > 0 && isAlreadySubmitted && !isAdminUser) {
+        await txConn.rollback();
+        txConn.release();
+        txConn = null;
         return res.status(403).json({
           success: false,
           message: 'Formulir yang sudah disubmit tidak dapat diedit lagi oleh user. Hanya Admin yang dapat melakukan perubahan.'
@@ -3923,7 +4196,9 @@ app.post('/api/inspections', async (req, res) => {
           form_type = ?,
           form_code = ?,
           rig_no = ?,
+          period = ?,
           tanggal = ?,
+          last_inspection_date = ?,
           lokasi = ?,
           status_rig = ?,
           rekomendasi = ?,
@@ -3932,15 +4207,18 @@ app.post('/api/inspections', async (req, res) => {
           status = ?,
           status_laporan = ?,
           catatan_admin = ?,
-          form_data = ?
+          form_data = ?,
+          updated_at = NOW()
         WHERE id = ?
       `;
 
-      await pool.query(updateQuery, [
+      await txConn.query(updateQuery, [
         form_type,
         form_code,
         rig_no,
+        periodToSave,
         tanggal,
+        lastInspectionDate,
         lokasi,
         status_rig,
         rekomendasi,
@@ -3954,79 +4232,76 @@ app.post('/api/inspections', async (req, res) => {
       ]);
 
       if (matchForm(form_type) === 'harness' && rig_no) {
-        try {
-          const [hExisting] = await pool.query(
-            `SELECT id FROM harness_inspections WHERE inspection_id = ? OR (rig_no = ? AND tanggal = ?) LIMIT 1`,
-            [existingId, rig_no, tanggal]
-          );
-          let hId = hExisting.length > 0 ? hExisting[0].id : null;
-          if (hId) {
-            await pool.query(`
-              UPDATE harness_inspections SET
-                inspection_id = ?,
-                derrickman_name = ?,
-                tool_pusher_name = ?,
-                wsr_name = ?,
-                remark = ?,
-                status = ?
-              WHERE id = ?
-            `, [existingId, hfo_name, tool_pusher_name, payload.wsr_name || null, rekomendasi, finalStatusToSave, hId]);
-          } else {
-            const [hInsert] = await pool.query(`
-              INSERT INTO harness_inspections (inspection_id, rig_no, tanggal, derrickman_name, tool_pusher_name, wsr_name, remark, status)
-              VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-            `, [existingId, rig_no, tanggal, hfo_name, tool_pusher_name, payload.wsr_name || null, rekomendasi, finalStatusToSave]);
-            hId = hInsert.insertId;
-          }
+        const [hExisting] = await txConn.query(
+          `SELECT id FROM harness_inspections WHERE inspection_id = ? OR (rig_no = ? AND tanggal = ?) LIMIT 1`,
+          [existingId, rig_no, tanggal]
+        );
+        let hId = hExisting.length > 0 ? hExisting[0].id : null;
+        if (hId) {
+          await txConn.query(`
+            UPDATE harness_inspections SET
+              inspection_id = ?,
+              derrickman_name = ?,
+              tool_pusher_name = ?,
+              wsr_name = ?,
+              remark = ?,
+              status = ?
+            WHERE id = ?
+          `, [existingId, hfo_name, tool_pusher_name, payload.wsr_name || null, rekomendasi, finalStatusToSave, hId]);
+        } else {
+          const [hInsert] = await txConn.query(`
+            INSERT INTO harness_inspections (inspection_id, rig_no, tanggal, derrickman_name, tool_pusher_name, wsr_name, remark, status)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+          `, [existingId, rig_no, tanggal, hfo_name, tool_pusher_name, payload.wsr_name || null, rekomendasi, finalStatusToSave]);
+          hId = hInsert.insertId;
+        }
 
-          const componentPhotos = payload.component_photos || payload.componentPhotos;
-          if (componentPhotos && typeof componentPhotos === 'object') {
-            for (const [compId, imgVal] of Object.entries(componentPhotos)) {
-              if (imgVal) {
-                const compNum = parseInt(compId, 10);
-                const [itemCheck] = await pool.query(
-                  `SELECT id FROM harness_items WHERE (harness_inspection_id = ? OR rig_no = ?) AND component_id = ? LIMIT 1`,
-                  [hId, rig_no, compNum]
+        const componentPhotos = payload.component_photos || payload.componentPhotos;
+        if (componentPhotos && typeof componentPhotos === 'object') {
+          for (const [compId, imgVal] of Object.entries(componentPhotos)) {
+            if (imgVal) {
+              const compNum = parseInt(compId, 10);
+              const [itemCheck] = await txConn.query(
+                `SELECT id FROM harness_items WHERE (harness_inspection_id = ? OR rig_no = ?) AND component_id = ? LIMIT 1`,
+                [hId, rig_no, compNum]
+              );
+              if (itemCheck.length > 0) {
+                await txConn.query(
+                  `UPDATE harness_items SET harness_inspection_id = ?, image_data = ? WHERE id = ?`,
+                  [hId, imgVal, itemCheck[0].id]
                 );
-                if (itemCheck.length > 0) {
-                  await pool.query(
-                    `UPDATE harness_items SET harness_inspection_id = ?, image_data = ? WHERE id = ?`,
-                    [hId, imgVal, itemCheck[0].id]
-                  );
-                } else {
-                  await pool.query(
-                    `INSERT INTO harness_items (harness_inspection_id, rig_no, component_id, component_name, image_data)
-                     VALUES (?, ?, ?, ?, ?)`,
-                    [hId, rig_no, compNum, `Komponen #${compNum}`, imgVal]
-                  );
-                }
+              } else {
+                await txConn.query(
+                  `INSERT INTO harness_items (harness_inspection_id, rig_no, component_id, component_name, image_data)
+                   VALUES (?, ?, ?, ?, ?)`,
+                  [hId, rig_no, compNum, `Komponen #${compNum}`, imgVal]
+                );
               }
             }
           }
-        } catch (hErr) {
-          console.error('Error syncing harness tables:', hErr.message);
         }
       }
 
-      // Sinkronisasi otomatis temuan alert ke database secara real-time
-      try {
-        await syncAlertsToDatabase(pool);
-      } catch (alertSyncErr) {
-        console.error('Error saat real-time syncAlertsToDatabase (update):', alertSyncErr.message);
-      }
+      const alertCountSynced = await syncAlertsToDatabase(txConn, { inspectionId: existingId, throwOnError: true });
+      await txConn.commit();
+      txConn.release();
+      txConn = null;
 
-      return res.json({
+      return res.status(200).json({
         success: true,
         message: isAdminUser && isAlreadySubmitted
           ? 'Perubahan laporan berhasil disimpan oleh Admin'
-          : status === 'submitted' 
+          : finalStatusToSave === 'submitted' 
           ? 'Inspeksi berhasil disimpan final dan resmi terkirim!' 
           : 'Perubahan otomatis tersimpan sebagai draft.',
         id: existingId,
+        period: periodToSave,
+        tanggal,
         status: finalStatusToSave,
         status_laporan: finalStatusLaporan,
         catatan_admin: finalCatatanAdmin,
-        locked: finalStatusToSave === 'submitted'
+        locked: finalStatusToSave === 'submitted',
+        alert_count: alertCountSynced
       });
     }
 
@@ -4038,6 +4313,7 @@ app.post('/api/inspections', async (req, res) => {
         rig_no,
         period,
         tanggal,
+        last_inspection_date,
         lokasi,
         status_rig,
         rekomendasi,
@@ -4047,15 +4323,16 @@ app.post('/api/inspections', async (req, res) => {
         status_laporan,
         catatan_admin,
         form_data
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `;
 
     const values = [
       form_type,
       form_code,
       rig_no,
-      payload.period || (tanggal && String(tanggal).length >= 7 ? String(tanggal).slice(0, 7) : null),
+      periodToSave,
       tanggal,
+      lastInspectionDate,
       lokasi,
       status_rig,
       rekomendasi,
@@ -4067,41 +4344,35 @@ app.post('/api/inspections', async (req, res) => {
       formDataJson
     ];
 
-    const [result] = await pool.query(insertQuery, values);
+    const [result] = await txConn.query(insertQuery, values);
     const newInspectionId = result.insertId;
 
     if (matchForm(form_type) === 'harness' && rig_no) {
-      try {
-        const [hInsert] = await pool.query(`
-          INSERT INTO harness_inspections (inspection_id, rig_no, tanggal, derrickman_name, tool_pusher_name, wsr_name, remark, status)
-          VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-        `, [newInspectionId, rig_no, tanggal, hfo_name, tool_pusher_name, payload.wsr_name || null, rekomendasi, status]);
-        const hId = hInsert.insertId;
+      const [hInsert] = await txConn.query(`
+        INSERT INTO harness_inspections (inspection_id, rig_no, tanggal, derrickman_name, tool_pusher_name, wsr_name, remark, status)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+      `, [newInspectionId, rig_no, tanggal, hfo_name, tool_pusher_name, payload.wsr_name || null, rekomendasi, status]);
+      const hId = hInsert.insertId;
 
-        const componentPhotos = payload.component_photos || payload.componentPhotos;
-        if (componentPhotos && typeof componentPhotos === 'object') {
-          for (const [compId, imgVal] of Object.entries(componentPhotos)) {
-            if (imgVal) {
-              const compNum = parseInt(compId, 10);
-              await pool.query(
-                `INSERT INTO harness_items (harness_inspection_id, rig_no, component_id, component_name, image_data)
-                 VALUES (?, ?, ?, ?, ?)`,
-                [hId, rig_no, compNum, `Komponen #${compNum}`, imgVal]
-              );
-            }
+      const componentPhotos = payload.component_photos || payload.componentPhotos;
+      if (componentPhotos && typeof componentPhotos === 'object') {
+        for (const [compId, imgVal] of Object.entries(componentPhotos)) {
+          if (imgVal) {
+            const compNum = parseInt(compId, 10);
+            await txConn.query(
+              `INSERT INTO harness_items (harness_inspection_id, rig_no, component_id, component_name, image_data)
+               VALUES (?, ?, ?, ?, ?)`,
+              [hId, rig_no, compNum, `Komponen #${compNum}`, imgVal]
+            );
           }
         }
-      } catch (hErr) {
-        console.error('Error inserting harness tables:', hErr.message);
       }
     }
 
-    // Sinkronisasi otomatis temuan alert ke database secara real-time
-    try {
-      await syncAlertsToDatabase(pool);
-    } catch (alertSyncErr) {
-      console.error('Error saat real-time syncAlertsToDatabase (insert):', alertSyncErr.message);
-    }
+    const alertCountSynced = await syncAlertsToDatabase(txConn, { inspectionId: newInspectionId, throwOnError: true });
+    await txConn.commit();
+    txConn.release();
+    txConn = null;
 
     return res.status(201).json({
       success: true,
@@ -4109,29 +4380,45 @@ app.post('/api/inspections', async (req, res) => {
         ? 'Inspeksi berhasil disimpan final dan resmi terkirim!' 
         : 'Draft inspeksi berhasil dibuat dan tersimpan otomatis.',
       id: newInspectionId,
+      period: periodToSave,
+      tanggal,
       status: status,
       status_laporan: insertStatusLaporan,
       catatan_admin: null,
-      locked: status === 'submitted'
+      locked: status === 'submitted',
+      alert_count: alertCountSynced
     });
   } catch (err) {
-    console.error('Error saat INSERT/UPDATE ke tabel inspections:', err);
+    if (txConn) {
+      try { await txConn.rollback(); } catch (rbErr) {}
+      try { txConn.release(); } catch (relErr) {}
+    }
+    console.error('Error saat transaksi INSERT/UPDATE ke tabel inspections:', err);
     return res.status(500).json({
       success: false,
       message: 'Gagal menyimpan data ke database: ' + err.message,
       error: err.message
     });
   }
-});
+};
 
-// Update inspeksi berdasarkan ID
+app.post('/api/inspections', handleSaveInspection);
+app.post('/api/dynamic-inspections', handleSaveInspection);
+
+// Update inspeksi berdasarkan ID (Transaksional)
 app.put('/api/inspections/:id', authenticateToken, async (req, res) => {
+  let txConn = null;
   try {
     const { id } = req.params;
     const payload = req.body;
 
-    const [check] = await pool.query('SELECT * FROM inspections WHERE id = ?', [id]);
+    txConn = await pool.getConnection();
+    await txConn.beginTransaction();
+
+    const [check] = await txConn.query('SELECT * FROM inspections WHERE id = ? FOR UPDATE', [id]);
     if (check.length === 0) {
+      await txConn.rollback();
+      txConn.release();
       return res.status(404).json({ success: false, message: 'Inspeksi tidak ditemukan' });
     }
 
@@ -4141,22 +4428,41 @@ app.put('/api/inspections/:id', authenticateToken, async (req, res) => {
       const userRigNorm = normalizeRig(req.currentUser.rig_name);
       const targetRigNorm = normalizeRig(inspection.rig_no);
       if (userRigNorm !== targetRigNorm) {
+        await txConn.rollback();
+        txConn.release();
         return res.status(403).json({ success: false, message: 'Akses ditolak: Anda tidak memiliki hak untuk mengubah data rig ini.' });
       }
       if (inspection.status === 'submitted') {
+        await txConn.rollback();
+        txConn.release();
         return res.status(403).json({ success: false, message: 'Akses ditolak: Formulir yang telah berstatus submitted tidak dapat diubah oleh Karyawan.' });
       }
     }
 
     const formDataJson = JSON.stringify(payload);
-    await pool.query('UPDATE inspections SET form_data = ?, updated_at = NOW() WHERE id = ?', [formDataJson, id]);
+    const putTanggal = payload.tanggal || payload.inspection_date || inspection.tanggal;
+    const dateIsoMatch = String(putTanggal || '').trim().match(/^(\d{4}-\d{2})/);
+    const putPeriod = dateIsoMatch ? dateIsoMatch[1] : inspection.period;
+    const putLastInsp = payload.last_inspection_date || payload.lastInspectionDate || payload.lastInspection || payload.meta?.lastInspectionDate || payload.meta?.last_inspection_date || inspection.last_inspection_date || null;
+    const putLokasi = payload.lokasi || payload.rig_location || payload.meta?.lokasi || inspection.lokasi || null;
+    const putStatusRig = payload.status_rig || payload.meta?.statusRig || payload.meta?.status_rig || inspection.status_rig || null;
+    const putRekomendasi = payload.rekomendasi ?? payload.remark ?? inspection.rekomendasi ?? null;
+    await txConn.query(
+      'UPDATE inspections SET period = ?, tanggal = ?, last_inspection_date = ?, lokasi = ?, status_rig = ?, rekomendasi = ?, form_data = ?, updated_at = NOW() WHERE id = ?',
+      [putPeriod, putTanggal, putLastInsp, putLokasi, putStatusRig, putRekomendasi, formDataJson, id]
+    );
 
-    try {
-      await syncAlertsToDatabase(pool);
-    } catch (sErr) {}
+    await syncAlertsToDatabase(txConn, { inspectionId: id, throwOnError: true });
+    await txConn.commit();
+    txConn.release();
+    txConn = null;
 
     return res.json({ success: true, message: 'Inspeksi berhasil diperbarui' });
   } catch (err) {
+    if (txConn) {
+      try { await txConn.rollback(); } catch (rbErr) {}
+      try { txConn.release(); } catch (relErr) {}
+    }
     console.error('Error updating inspection:', err);
     res.status(500).json({ success: false, message: 'Gagal memperbarui inspeksi: ' + err.message });
   }

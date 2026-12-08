@@ -4,7 +4,13 @@
  */
 
 export const API_BASE_URL = (typeof import.meta !== 'undefined' && import.meta.env?.VITE_API_URL) || 'http://localhost:5000';
-export const DEFAULT_YEARS = [2024, 2025, 2026, 2027];
+
+const currentRealYear = new Date().getFullYear();
+export const DEFAULT_YEARS = Array.from(
+  { length: Math.max(currentRealYear + 5, 2030) - 2020 + 1 },
+  (_, i) => 2020 + i
+);
+
 export const STORAGE_KEY = 'bms_available_years';
 
 export const MONTH_NAMES = [
@@ -24,6 +30,7 @@ export const MONTH_SHORT = [
 
 /**
  * Mengambil daftar tahun yang tersimpan di localStorage
+ * Mendukung rentang fleksibel 2020 s/d (currentYear + 5)
  */
 export function getAvailableYears() {
   try {

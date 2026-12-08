@@ -259,7 +259,7 @@ function ProtectedLayout() {
           </div>
         </header>
 
-        <main className="flex-1 p-3 sm:p-4 md:p-6 overflow-y-auto custom-scrollbar">
+        <main className="flex-1 p-2 sm:p-3 md:p-4 overflow-y-auto custom-scrollbar">
           <Routes>
             {/* ── Dashboard ── */}
             <Route path="/"         element={<DashboardOverview onSelectForm={handleSelectForm} />} />

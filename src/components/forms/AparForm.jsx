@@ -1,10 +1,11 @@
 ﻿import React, { useState, useEffect } from 'react';
-import { CheckCircle, AlertCircle, Flame, Layers, ShieldCheck } from 'lucide-react';
+import { CheckCircle, AlertCircle, Flame, Layers, ShieldCheck, Plus, Trash2 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 import { useInspectionForm } from '../../hooks/useInspectionForm';
 import { generateAparPDF, generateAparExcel } from '../../utils/exportUtils';
 import FormActionHeader from './FormActionHeader';
 import FormSubmitFooter from './FormSubmitFooter';
+import FormHeaderMetadata from './FormHeaderMetadata';
 import DigitalSignatureSection from './DigitalSignatureSection';
 import { isAparRowDamaged } from '../../utils/formValidationUtils';
 
@@ -75,6 +76,8 @@ function AparTabPanel({
   const [meta, setMeta] = useState({
     inspectionDate: new Date().toISOString().split('T')[0],
     lastInspectionDate: '',
+    lokasi: '',
+    statusRig: '',
     rigNo: overrideRigNo || (isKaryawan && assignedRig ? assignedRig : ''),
     inspectedBy: '',
     acknowledgedBy: '',
@@ -84,11 +87,9 @@ function AparTabPanel({
 
   // Sinkronisasi rigNo: URL override > assigned rig
   useEffect(() => {
-    if (overrideRigNo) {
-      setMeta(prev => ({ ...prev, rigNo: overrideRigNo }));
-    } else if (isKaryawan && assignedRig) {
-      setMeta(prev => ({ ...prev, rigNo: assignedRig }));
-    }
+    const targetRig = overrideRigNo || (isKaryawan && assignedRig ? assignedRig : '');
+    if (!targetRig) return;
+    setMeta(prev => (prev.rigNo === targetRig ? prev : { ...prev, rigNo: targetRig }));
   }, [overrideRigNo, isKaryawan, assignedRig]);
 
   const [items, setItems] = useState(() => defaultItems.map(it => ({ ...it })));
@@ -105,10 +106,15 @@ function AparTabPanel({
     isAdmin,
     adminEditMode,
     submitting,
+    savingDraft,
+    isDirty,
     saveState,
+    headerErrors,
     message,
     validateBeforeSubmit,
     handleFinalSubmit,
+    handleBack,
+    saveDraftImmediately,
     handleAdminStartEdit,
     handleAdminCancelEdit,
     handleAdminSaveEdit,
@@ -123,11 +129,12 @@ function AparTabPanel({
     overrideRigNo,
     viewMonth,
     viewYear,
+    onBack,
     meta,
     setMeta,
     items,
     setItems,
-    extraPayload: { apar_sub_type: subType }
+    extraPayload: { apar_sub_type: subType, apar_rows_managed: true }
   });
 
   const handleExportAparPdf = async () => {
@@ -148,14 +155,14 @@ function AparTabPanel({
     }
   };
 
-  // Pulihkan rows dari data database jika ada (selalu pastikan jumlah baris utuh sesuai template)
+  // Pulihkan rows dari data database / draft lokal jika ada (hormati baris dinamis hasil tambah/hapus)
   useEffect(() => {
     if (!initialData) return;
     const formData = initialData.form_data || initialData;
     const savedItems = formData?.items || formData?.rows;
     if (savedItems && Array.isArray(savedItems) && savedItems.length > 0) {
-      if (savedItems.length < defaultItems.length) {
-        // Gabungkan baris tersimpan dengan sisa template default agar jumlah baris tetap utuh 14 (Standar) atau 23 (Hybrid)
+      if (!formData?.apar_rows_managed && !formData?.meta && savedItems.length < defaultItems.length) {
+        // Fallback hanya untuk record sangat lama sebelum dukungan baris dinamis
         const merged = defaultItems.map((defRow, idx) => {
           if (idx < savedItems.length) {
             return { ...defRow, ...savedItems[idx] };
@@ -177,7 +184,69 @@ function AparTabPanel({
   const handleItemChange = (index, field, value) => {
     if (isLocked) return;
     const updated = [...items];
-    updated[index] = { ...updated[index], [field]: value };
+    const nextRow = { ...updated[index], [field]: value };
+    if (field === 'type') {
+      const upperType = String(value || '').trim().toUpperCase();
+      const becomesCO2 = upperType === 'CO' || upperType.includes('CO2');
+      if (becomesCO2) {
+        nextRow.pressure = 'N/A';
+      } else if (updated[index].pressure === 'N/A') {
+        nextRow.pressure = 'Good';
+      }
+    }
+    updated[index] = nextRow;
+    setItems(updated);
+  };
+
+  const handleAddRow = () => {
+    if (isLocked) return;
+    const currentYear = String(new Date().getFullYear());
+    const newRow = {
+      id: `apar_${subType}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`,
+      no: items.length + 1,
+      type: '',
+      sn: '',
+      tahun: currentYear,
+      penempatan: '',
+      handle: 'Good',
+      hose: 'Good',
+      nozle: 'Good',
+      pengaman: 'Good',
+      pin: 'Good',
+      pressure: 'Good',
+      tabung: 'Good',
+      berat: '',
+      remarks: ''
+    };
+    setItems([...items, newRow]);
+  };
+
+  const handleRemoveRow = (index) => {
+    if (isLocked) return;
+    if (items.length <= 1) {
+      alert('Minimal harus ada 1 unit APAR pada tabel.');
+      return;
+    }
+    const targetRow = items[index] || {};
+    const hasCondIssue = ['handle', 'hose', 'nozle', 'pengaman', 'pin', 'pressure', 'tabung'].some(
+      k => targetRow[k] === 'Bad'
+    );
+    const hasUserContent = Boolean(
+      String(targetRow.sn || '').trim() ||
+      String(targetRow.penempatan || '').trim() ||
+      String(targetRow.remarks || '').trim() ||
+      String(targetRow.berat || '').trim() ||
+      hasCondIssue
+    );
+    if (hasUserContent) {
+      const confirmed = window.confirm(
+        `Hapus unit APAR #${index + 1}${targetRow.type ? ` (${targetRow.type})` : ''}?`
+      );
+      if (!confirmed) return;
+    }
+    const updated = items
+      .filter((_, idx) => idx !== index)
+      .map((row, idx) => ({ ...row, no: idx + 1 }));
     setItems(updated);
   };
 
@@ -211,11 +280,11 @@ function AparTabPanel({
   };
 
   return (
-    <div className="form-sheet bg-white border border-slate-300 shadow-md rounded-2xl p-4 sm:p-6 text-xs font-sans">
+    <div className="form-sheet bg-white border border-slate-300 shadow-md rounded-2xl p-3 sm:p-4 w-full max-w-none text-xs font-sans">
       {/* Header Bar Kontrol & Auto-Save / Export */}
       <FormActionHeader
         title="APAR Inspection"
-        onBack={onBack}
+        onBack={handleBack}
         docNo="BMSD/ 13/ FO/ HSE/ 12/ 25"
         status={status}
         saveState={saveState}
@@ -230,6 +299,8 @@ function AparTabPanel({
         onCancelAdminEdit={handleAdminCancelEdit}
         onSaveAdminEdit={handleAdminSaveEdit}
         submitting={submitting}
+        isDirty={isDirty}
+        savingDraft={savingDraft}
       />
 
       {/* Alert Status Pesan */}
@@ -290,11 +361,16 @@ function AparTabPanel({
               </div>
             </div>
 
-            {/* METADATA INPUT FIELD SECTION (Sesuai Format Formulir Fisik APAR: 3 Baris Vertikal dengan Titik Dua & Garis Bawah) */}
-            <div className="border-t border-slate-300 p-4 sm:p-5 bg-white space-y-2.5 text-xs">
+            {/* METADATA INPUT FIELD SECTION (2 Kolom Simetris Sesuai Format Resmi K3) */}
+            <FormHeaderMetadata
+              meta={meta}
+              onMetaChange={handleMetaChange}
+              isLocked={isLocked}
+              errors={headerErrors}
+            >
               {/* Baris 1: Inspection date / tanggal pemeriksaan */}
-              <div className="flex items-center space-x-2 max-w-2xl">
-                <label className="w-[280px] sm:w-[320px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
+              <div className="flex items-center space-x-2">
+                <label className="w-[140px] sm:w-[160px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
                   Inspection date / tanggal pemeriksaan
                 </label>
                 <span className="font-normal text-slate-700 flex-shrink-0">:</span>
@@ -310,8 +386,8 @@ function AparTabPanel({
               </div>
 
               {/* Baris 2: Last Inspection Date / Tgl Pemeriksaan Terakhir */}
-              <div className="flex items-center space-x-2 max-w-2xl">
-                <label className="w-[280px] sm:w-[320px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
+              <div className="flex items-center space-x-2">
+                <label className="w-[140px] sm:w-[160px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0 leading-tight">
                   Last Inspection Date / Tgl Pemeriksaan Terakhir <span className="text-rose-500 font-bold">*</span>
                 </label>
                 <span className="font-normal text-slate-700 flex-shrink-0">:</span>
@@ -328,8 +404,8 @@ function AparTabPanel({
               </div>
 
               {/* Baris 3: Rig No */}
-              <div className="flex items-center space-x-2 max-w-2xl">
-                <label className="w-[280px] sm:w-[320px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
+              <div className="flex items-center space-x-2">
+                <label className="w-[140px] sm:w-[160px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
                   Rig No
                 </label>
                 <span className="font-normal text-slate-700 flex-shrink-0">:</span>
@@ -344,22 +420,41 @@ function AparTabPanel({
                   required
                 />
               </div>
-            </div>
+            </FormHeaderMetadata>
           </div>
 
         {/* TABEL CHECKLIST INSPEKSI FISIK (Clean Paper Document Table) */}
         <div className="overflow-x-auto border border-slate-300 rounded-xl shadow-xs bg-white pointer-events-auto table-scrollbar">
-          <table className="w-full border-collapse text-[10px] text-slate-900">
+          <table className="w-full table-fixed border-collapse text-[10px] text-slate-900">
+            <colgroup>
+              <col className="w-[28px]" />
+              <col className="w-[14%]" />
+              <col className="w-[46px]" />
+              <col className="w-[12%]" />
+              <col className="w-[24px]" /><col className="w-[24px]" />
+              <col className="w-[22px]" /><col className="w-[22px]" />
+              <col className="w-[22px]" /><col className="w-[22px]" />
+              <col className="w-[29px]" /><col className="w-[29px]" />
+              <col className="w-[24px]" /><col className="w-[24px]" />
+              <col className="w-[29px]" /><col className="w-[29px]" />
+              <col className="w-[24px]" /><col className="w-[24px]" />
+              <col className="w-[88px]" />
+              <col />
+              {!isLocked && <col className="w-[54px]" />}
+            </colgroup>
             <thead>
               {/* BARIS 1: Header Utama */}
-              <tr className="bg-slate-100 border-b border-slate-300 font-bold text-center text-slate-800">
-                <th rowSpan={4} className="border-r border-slate-300 p-1 w-8">NO</th>
-                <th rowSpan={4} className="border-r border-slate-300 p-1 w-40">TYPE / SERIAL NO</th>
-                <th rowSpan={4} className="border-r border-slate-300 p-1 w-16">TAHUN</th>
-                <th rowSpan={4} className="border-r border-slate-300 p-1 w-32">PENEMPATAN</th>
-                <th colSpan={14} className="border-r border-slate-300 p-1.5 bg-slate-200/90 tracking-wide text-slate-900 font-black">Inspeksi Bulanan</th>
-                <th rowSpan={2} className="border-r border-slate-300 p-1 w-24 bg-slate-200/90 font-black">Inspeksi 6 Bulan</th>
-                <th rowSpan={4} className="p-1 w-40">REMARKS</th>
+              <tr className="bg-slate-100 border-b border-slate-300 font-bold text-center text-slate-800 text-[9.5px] xl:text-[10px]">
+                <th rowSpan={4} className="border-r border-slate-300 p-0.5 whitespace-nowrap">NO</th>
+                <th rowSpan={4} className="border-r border-slate-300 p-1 whitespace-normal break-normal leading-tight">TYPE / SERIAL NO</th>
+                <th rowSpan={4} className="border-r border-slate-300 p-1 whitespace-nowrap">TAHUN</th>
+                <th rowSpan={4} className="border-r border-slate-300 p-1 whitespace-normal break-normal leading-tight">PENEMPATAN</th>
+                <th colSpan={14} className="border-r border-slate-300 p-1 bg-slate-200/90 tracking-wide text-slate-900 font-black">Inspeksi Bulanan</th>
+                <th rowSpan={2} className="border-r border-slate-300 p-1 bg-slate-200/90 font-black whitespace-normal break-normal leading-tight">Inspeksi 6 Bulan</th>
+                <th rowSpan={4} className={`${!isLocked ? 'border-r border-slate-300 ' : ''}p-1 whitespace-normal break-normal leading-tight`}>REMARKS</th>
+                {!isLocked && (
+                  <th rowSpan={4} className="p-1 bg-slate-200 whitespace-nowrap text-center align-middle">ACTION</th>
+                )}
               </tr>
 
               {/* BARIS 2: Title CONDITION */}
@@ -368,40 +463,40 @@ function AparTabPanel({
               </tr>
 
               {/* BARIS 3: Sub-Header Nama Komponen APAR & BERAT */}
-              <tr className="bg-slate-100/90 border-b border-slate-300 font-bold text-center text-[9px] uppercase text-slate-700">
-                <th colSpan={2} className="border-r border-slate-300 p-1">HANDLE</th>
-                <th colSpan={2} className="border-r border-slate-300 p-1">HOSE</th>
-                <th colSpan={2} className="border-r border-slate-300 p-1">NOZLE</th>
-                <th colSpan={2} className="border-r border-slate-300 p-1">PENGAMAN TABUNG</th>
-                <th colSpan={2} className="border-r border-slate-300 p-1">PIN HANDLE</th>
-                <th colSpan={2} className="border-r border-slate-300 p-1">PRESSURE GAUGE</th>
-                <th colSpan={2} className="border-r border-slate-300 p-1">TABUNG</th>
-                <th rowSpan={2} className="border-r border-slate-300 p-1 bg-slate-100 w-24">BERAT</th>
+              <tr className="bg-slate-100/90 border-b border-slate-300 font-bold text-center text-[8px] xl:text-[9px] uppercase text-slate-700">
+                <th colSpan={2} className="border-r border-slate-300 px-0.5 py-1 whitespace-normal break-normal leading-tight">HANDLE</th>
+                <th colSpan={2} className="border-r border-slate-300 px-0.5 py-1 whitespace-normal break-normal leading-tight">HOSE</th>
+                <th colSpan={2} className="border-r border-slate-300 px-0.5 py-1 whitespace-normal break-normal leading-tight">NOZLE</th>
+                <th colSpan={2} className="border-r border-slate-300 px-0.5 py-1 whitespace-normal break-normal leading-tight">PENGAMAN TABUNG</th>
+                <th colSpan={2} className="border-r border-slate-300 px-0.5 py-1 whitespace-normal break-normal leading-tight">PIN HANDLE</th>
+                <th colSpan={2} className="border-r border-slate-300 px-0.5 py-1 whitespace-normal break-normal leading-tight">PRESSURE GAUGE</th>
+                <th colSpan={2} className="border-r border-slate-300 px-0.5 py-1 whitespace-normal break-normal leading-tight">TABUNG</th>
+                <th rowSpan={2} className="border-r border-slate-300 p-1 bg-slate-100 whitespace-normal break-normal leading-tight">BERAT</th>
               </tr>
 
               {/* BARIS 4: Simbol Good (✓) / Bad (✗) */}
               <tr className="bg-slate-50 border-b border-slate-300 font-bold text-center">
                 {/* Handle */}
-                <th className="border-r border-slate-200 p-0.5 w-7 text-emerald-700 bg-emerald-50 font-black text-xs" title="Good / Ceklis">✓</th>
-                <th className="border-r border-slate-300 p-0.5 w-7 text-rose-700 bg-rose-50 font-black text-xs" title="Bad / Silang">✗</th>
+                <th className="border-r border-slate-200 p-0.5 text-emerald-700 bg-emerald-50 font-black text-xs" title="Good / Ceklis">✓</th>
+                <th className="border-r border-slate-300 p-0.5 text-rose-700 bg-rose-50 font-black text-xs" title="Bad / Silang">✗</th>
                 {/* Hose */}
-                <th className="border-r border-slate-200 p-0.5 w-7 text-emerald-700 bg-emerald-50 font-black text-xs" title="Good / Ceklis">✓</th>
-                <th className="border-r border-slate-300 p-0.5 w-7 text-rose-700 bg-rose-50 font-black text-xs" title="Bad / Silang">✗</th>
+                <th className="border-r border-slate-200 p-0.5 text-emerald-700 bg-emerald-50 font-black text-xs" title="Good / Ceklis">✓</th>
+                <th className="border-r border-slate-300 p-0.5 text-rose-700 bg-rose-50 font-black text-xs" title="Bad / Silang">✗</th>
                 {/* Nozle */}
-                <th className="border-r border-slate-200 p-0.5 w-7 text-emerald-700 bg-emerald-50 font-black text-xs" title="Good / Ceklis">✓</th>
-                <th className="border-r border-slate-300 p-0.5 w-7 text-rose-700 bg-rose-50 font-black text-xs" title="Bad / Silang">✗</th>
+                <th className="border-r border-slate-200 p-0.5 text-emerald-700 bg-emerald-50 font-black text-xs" title="Good / Ceklis">✓</th>
+                <th className="border-r border-slate-300 p-0.5 text-rose-700 bg-rose-50 font-black text-xs" title="Bad / Silang">✗</th>
                 {/* Pengaman Tabung */}
-                <th className="border-r border-slate-200 p-0.5 w-7 text-emerald-700 bg-emerald-50 font-black text-xs" title="Good / Ceklis">✓</th>
-                <th className="border-r border-slate-300 p-0.5 w-7 text-rose-700 bg-rose-50 font-black text-xs" title="Bad / Silang">✗</th>
+                <th className="border-r border-slate-200 p-0.5 text-emerald-700 bg-emerald-50 font-black text-xs" title="Good / Ceklis">✓</th>
+                <th className="border-r border-slate-300 p-0.5 text-rose-700 bg-rose-50 font-black text-xs" title="Bad / Silang">✗</th>
                 {/* Pin Handle */}
-                <th className="border-r border-slate-200 p-0.5 w-7 text-emerald-700 bg-emerald-50 font-black text-xs" title="Good / Ceklis">✓</th>
-                <th className="border-r border-slate-300 p-0.5 w-7 text-rose-700 bg-rose-50 font-black text-xs" title="Bad / Silang">✗</th>
+                <th className="border-r border-slate-200 p-0.5 text-emerald-700 bg-emerald-50 font-black text-xs" title="Good / Ceklis">✓</th>
+                <th className="border-r border-slate-300 p-0.5 text-rose-700 bg-rose-50 font-black text-xs" title="Bad / Silang">✗</th>
                 {/* Pressure Gauge */}
-                <th className="border-r border-slate-200 p-0.5 w-7 text-emerald-700 bg-emerald-50 font-black text-xs" title="Good / Ceklis">✓</th>
-                <th className="border-r border-slate-300 p-0.5 w-7 text-rose-700 bg-rose-50 font-black text-xs" title="Bad / Silang">✗</th>
+                <th className="border-r border-slate-200 p-0.5 text-emerald-700 bg-emerald-50 font-black text-xs" title="Good / Ceklis">✓</th>
+                <th className="border-r border-slate-300 p-0.5 text-rose-700 bg-rose-50 font-black text-xs" title="Bad / Silang">✗</th>
                 {/* Tabung */}
-                <th className="border-r border-slate-200 p-0.5 w-7 text-emerald-700 bg-emerald-50 font-black text-xs" title="Good / Ceklis">✓</th>
-                <th className="border-r border-slate-300 p-0.5 w-7 text-rose-700 bg-rose-50 font-black text-xs" title="Bad / Silang">✗</th>
+                <th className="border-r border-slate-200 p-0.5 text-emerald-700 bg-emerald-50 font-black text-xs" title="Good / Ceklis">✓</th>
+                <th className="border-r border-slate-300 p-0.5 text-rose-700 bg-rose-50 font-black text-xs" title="Bad / Silang">✗</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-200 font-medium">
@@ -410,12 +505,12 @@ function AparTabPanel({
 
                 return (
                   <tr 
-                    key={idx} 
+                    key={item.id || `${subType}_row_${idx}`} 
                     className="bg-white even:bg-slate-50/70 hover:bg-blue-50/50 transition-colors text-center"
                   >
                     {/* NO */}
                     <td className="border-r border-slate-200 font-bold p-1 text-slate-700 bg-slate-50/60">
-                      {item.no || idx + 1}
+                      {idx + 1}
                     </td>
 
                     {/* TYPE / SERIAL NO */}
@@ -426,17 +521,17 @@ function AparTabPanel({
                         onChange={(e) => handleItemChange(idx, 'type', e.target.value)}
                         placeholder="Type APAR"
                         readOnly={isLocked}
-                        className="w-full font-bold text-slate-900 bg-transparent border-b border-dashed border-slate-300 focus:border-blue-500 focus:outline-none text-[10px]"
+                        className="w-full min-w-0 font-bold text-slate-900 bg-transparent border-b border-dashed border-slate-300 focus:border-blue-500 focus:outline-none text-[10px]"
                       />
-                      <div className="flex items-center space-x-1">
-                        <span className="text-[9px] font-bold text-slate-400">SN:</span>
+                      <div className="flex items-center space-x-1 min-w-0">
+                        <span className="text-[9px] font-bold text-slate-400 shrink-0">SN:</span>
                         <input
                           type="text"
                           value={item.sn}
                           onChange={(e) => handleItemChange(idx, 'sn', e.target.value)}
                           placeholder="No. Seri"
                           readOnly={isLocked}
-                          className="w-full text-slate-800 bg-transparent border-b border-dashed border-slate-300 focus:border-blue-500 focus:outline-none text-[10px]"
+                          className="w-full min-w-0 text-slate-800 bg-transparent border-b border-dashed border-slate-300 focus:border-blue-500 focus:outline-none text-[10px]"
                         />
                       </div>
                     </td>
@@ -449,7 +544,7 @@ function AparTabPanel({
                         onChange={(e) => handleItemChange(idx, 'tahun', e.target.value)}
                         placeholder="2025"
                         readOnly={isLocked}
-                        className="w-full text-center text-slate-800 bg-transparent border-b border-dashed border-slate-300 focus:border-blue-500 focus:outline-none"
+                        className="w-full min-w-0 text-center text-slate-800 bg-transparent border-b border-dashed border-slate-300 focus:border-blue-500 focus:outline-none"
                       />
                     </td>
 
@@ -563,17 +658,20 @@ function AparTabPanel({
 
                     {/* BERAT (Only for CO2 rows; shaded for others) */}
                     {isCO2 ? (
-                      <td className="border-r border-slate-200 p-1 bg-amber-50/50">
-                        <div className="flex items-center justify-center space-x-1">
+                      <td className="border-r border-slate-200 px-1 py-1 bg-amber-50/50 align-middle">
+                        <div className="flex items-center justify-center gap-1">
                           <input
                             type="text"
                             value={item.berat}
                             onChange={(e) => handleItemChange(idx, 'berat', e.target.value)}
                             placeholder="21"
                             readOnly={isLocked}
-                            className="w-8 text-center font-bold text-slate-800 bg-transparent border-b border-slate-400 focus:outline-none"
+                            className="w-8 min-w-0 text-center font-bold text-slate-800 bg-transparent border-b border-slate-400 focus:outline-none text-[10px]"
                           />
-                          <span className="text-[8px] font-bold text-slate-500 leading-tight">Kg <br />(Min 21Kg)</span>
+                          <span className="text-[8.5px] font-bold text-slate-600 leading-tight text-left whitespace-nowrap">
+                            Kg <br />
+                            <span className="text-[7.5px] font-semibold text-slate-500">(Min 21Kg)</span>
+                          </span>
                         </div>
                       </td>
                     ) : (
@@ -581,7 +679,7 @@ function AparTabPanel({
                     )}
 
                     {/* REMARKS */}
-                    <td className="p-1">
+                    <td className={`${!isLocked ? 'border-r border-slate-200 ' : ''}p-1`}>
                       {(() => {
                         const isDamaged = isAparRowDamaged(item);
                         const isMissingRemark = isDamaged && !item.remarks?.trim();
@@ -608,12 +706,42 @@ function AparTabPanel({
                         );
                       })()}
                     </td>
+
+                    {/* ACTION REMOVE */}
+                    {!isLocked && (
+                      <td className="p-1 text-center align-middle bg-slate-50/60">
+                        {items.length > 1 && (
+                          <button
+                            type="button"
+                            onClick={() => handleRemoveRow(idx)}
+                            className="inline-flex items-center justify-center text-rose-500 hover:text-rose-700 p-1 transition cursor-pointer"
+                            title="Hapus Unit APAR"
+                          >
+                            <Trash2 className="w-3.5 h-3.5" />
+                          </button>
+                        )}
+                      </td>
+                    )}
                   </tr>
                 );
               })}
             </tbody>
           </table>
         </div>
+
+        {/* Tombol Tambah Unit APAR (Kiri Bawah Tabel — Seragam dengan Oxygen & APD) */}
+        {!isLocked && (
+          <div className="flex justify-start">
+            <button
+              type="button"
+              onClick={handleAddRow}
+              className="mt-3 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-blue-200 bg-white hover:bg-blue-50 text-blue-600 text-xs font-semibold shadow-2xs transition-colors cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Tambah Unit APAR</span>
+            </button>
+          </div>
+        )}
         </div>
 
         {/* Tanda Tangan Digital 2 Pihak (HFO & TOOLPUSHER) */}
@@ -633,11 +761,14 @@ function AparTabPanel({
 
         {/* Action Buttons & Status Footer (Independent per Tab) */}
         <FormSubmitFooter
-          onBack={onBack}
+          onBack={handleBack}
           onSubmitFinal={handleFinalSubmit}
+          onSaveDraft={saveDraftImmediately}
           onValidate={validateBeforeSubmit}
           meta={meta}
           submitting={submitting}
+          savingDraft={savingDraft}
+          isDirty={isDirty}
           isLocked={isLocked}
           isAdmin={isAdmin}
           adminEditMode={adminEditMode}
@@ -648,6 +779,7 @@ function AparTabPanel({
           onExportExcel={handleExportAparExcel}
           saveState={saveState}
           recordId={recordId}
+          errorMessage={message?.type === 'error' ? message.text : ''}
         />
       </form>
     </div>
@@ -659,7 +791,7 @@ export default function AparForm(props) {
   const [activeTab, setActiveTab] = useState('standar'); // 'standar' | 'hybrid'
 
   return (
-    <div className="max-w-[1400px] mx-auto space-y-4">
+    <div className="w-full max-w-none space-y-4">
       {/* Tab Navigasi APAR Standar vs APAR Hybrid */}
       <div className="bg-white border border-slate-200 rounded-2xl p-4 shadow-sm flex flex-col sm:flex-row items-center justify-between gap-4">
         <div className="flex items-center gap-3">

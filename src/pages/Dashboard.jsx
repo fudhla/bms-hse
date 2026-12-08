@@ -61,7 +61,11 @@ export default function Dashboard({ onSelectForm }) {
 
   // ── Fetch Data Matriks Rig Dinamis dari Database Backend ──
   const fetchDashboardData = async (silent = false) => {
-    if (!silent) setLoading(true);
+    if (!silent) {
+      setLoading(true);
+      setOverviewSummary(null);
+      setRigList([]);
+    }
     setError('');
 
     try {
@@ -70,7 +74,7 @@ export default function Dashboard({ onSelectForm }) {
       // Ambil overview matriks dari backend (yang membaca tabel users dan inspections secara dinamis)
       const res = await fetch(
         `${API_BASE_URL}/api/inspections/overview?month=${selectedMonth}&year=${selectedYear}`,
-        { headers }
+        { cache: 'no-store', headers }
       );
       const data = await res.json();
 
@@ -94,19 +98,27 @@ export default function Dashboard({ onSelectForm }) {
     // Panggilan API pertama kali saat halaman dibuka
     fetchDashboardData();
 
+    const handleRealtimeSync = () => fetchDashboardData(true);
+    window.addEventListener('bms:data-updated', handleRealtimeSync);
+    window.addEventListener('bms:auth-changed', handleRealtimeSync);
+
     // Polling data baru setiap 1 menit (60000 ms)
     const pollingInterval = setInterval(() => {
       fetchDashboardData(true);
     }, 60000);
 
     // Cleanup wajib agar tidak dobel request saat pindah halaman
-    return () => clearInterval(pollingInterval);
-  }, [selectedMonth, selectedYear]);
+    return () => {
+      clearInterval(pollingInterval);
+      window.removeEventListener('bms:data-updated', handleRealtimeSync);
+      window.removeEventListener('bms:auth-changed', handleRealtimeSync);
+    };
+  }, [selectedMonth, selectedYear, authToken]);
 
   // ── Perhitungan Metrik Indikator Atas Dinamis ──
   const totalRigs = rigList.length;
   const completedRigs = rigList.filter(r => r.is_complete).length;
-  const inProgressRigs = rigList.filter(r => !r.is_complete && (r.draft_count > 0 || r.submitted_count > 0)).length;
+  const inProgressRigs = rigList.filter(r => !r.is_complete && (r.draft_count > 0)).length;
   const pendingRigs = totalRigs - completedRigs;
   const totalFormsSubmitted = overviewSummary?.total_forms_submitted 
     ?? rigList.reduce((acc, r) => acc + (r.submitted_count || 0), 0);
@@ -419,7 +431,7 @@ export default function Dashboard({ onSelectForm }) {
 
                       // Status: 'submitted', 'draft', atau default 'not_started' (Belum)
                       const fStatus = item?.status || (item?.is_filled ? 'submitted' : (item?.is_draft ? 'draft' : 'not_started'));
-                      const statusLaporan = item?.status_laporan || (fStatus === 'submitted' ? 'Submitted' : 'Draft');
+                      const statusLaporan = item?.status_laporan || (fStatus === 'submitted' ? 'Submitted' : (fStatus === 'draft' ? 'Draft' : null));
 
                       const rowClass = (statusLaporan === 'Approved' || fStatus === 'submitted' || statusLaporan === 'Submitted')
                         ? 'bg-emerald-50/60 dark:bg-emerald-950/30 hover:bg-emerald-100/60 text-emerald-900 dark:text-emerald-200 border border-emerald-200/60 dark:border-emerald-800/50'

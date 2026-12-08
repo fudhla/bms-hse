@@ -32,15 +32,20 @@ export default function CustomMonthPicker({
     if (propPeriod && /^\d{4}-\d{2}$/.test(propPeriod)) {
       return propPeriod;
     }
-    if (propYear && propMonth) {
-      return `${propYear}-${String(propMonth).padStart(2, '0')}`;
-    }
     if (periodContext?.selectedPeriod) {
       return periodContext.selectedPeriod;
+    }
+    if (propYear && propMonth) {
+      return `${propYear}-${String(propMonth).padStart(2, '0')}`;
     }
     try {
       const saved = localStorage.getItem('bms_selected_period');
       if (saved && /^\d{4}-\d{2}$/.test(saved)) return saved;
+      const sy = localStorage.getItem('bms_selected_year');
+      const sm = localStorage.getItem('bms_selected_month');
+      if (sy && sm && Number(sy) >= 2020 && Number(sm) >= 1 && Number(sm) <= 12) {
+        return `${sy}-${String(sm).padStart(2, '0')}`;
+      }
     } catch (e) {}
     const now = new Date();
     return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
@@ -104,7 +109,7 @@ export default function CustomMonthPicker({
     const monthStr = String(monthNum).padStart(2, '0');
     const newPeriod = `${viewYear}-${monthStr}`;
 
-    // 1. Simpan langsung ke localStorage agar tidak membebani database
+    // 1. Simpan langsung ke localStorage pasangan integer valid & period
     try {
       localStorage.setItem('bms_selected_period', newPeriod);
       localStorage.setItem('bms_selected_year', String(viewYear));
@@ -113,8 +118,10 @@ export default function CustomMonthPicker({
       console.warn('Gagal menyimpan bms_selected_period ke localStorage:', err);
     }
 
-    // 2. Update context global jika tersedia
-    if (periodContext?.setSelectedPeriod) {
+    // 2. Update context global secara atomik
+    if (periodContext?.setPeriodYearAndMonth) {
+      periodContext.setPeriodYearAndMonth(viewYear, monthNum);
+    } else if (periodContext?.setSelectedPeriod) {
       periodContext.setSelectedPeriod(newPeriod);
     }
 
@@ -122,10 +129,10 @@ export default function CustomMonthPicker({
     if (onPeriodChange) {
       onPeriodChange(newPeriod);
     }
-    if (onYearChange) {
+    if (onYearChange && !onPeriodChange) {
       onYearChange(viewYear);
     }
-    if (onMonthChange) {
+    if (onMonthChange && !onPeriodChange) {
       onMonthChange(monthNum);
     }
 

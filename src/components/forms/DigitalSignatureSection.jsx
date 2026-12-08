@@ -61,19 +61,19 @@ export const HARNESS_SIGNATURE_ROLES = [
     key: 'hfo',
     fallbackKey: 'wfo',
     label: 'Inspected by / Diperiksa oleh',
-    sublabel: 'HES Field Officer',
+    sublabel: 'HES Field Officer / Derickman',
     icon: ShieldCheck,
     badgeColor: 'bg-emerald-100 text-emerald-800 border-emerald-200',
-    defaultRoleTitle: 'HES Field Officer'
+    defaultRoleTitle: 'HES Field Officer / Derickman'
   },
   {
-    key: 'derickman',
-    fallbackKey: 'toolpush',
+    key: 'toolpush',
+    fallbackKey: 'derickman',
     label: 'Acknowledged by / Diketahui Oleh',
-    sublabel: 'Derickman',
+    sublabel: 'Tool Pusher',
     icon: HardHat,
     badgeColor: 'bg-amber-100 text-amber-800 border-amber-200',
-    defaultRoleTitle: 'Derickman'
+    defaultRoleTitle: 'Tool Pusher'
   }
 ];
 

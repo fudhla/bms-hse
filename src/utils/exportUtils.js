@@ -236,9 +236,13 @@ export function isRowEmpty(item, formKey = '') {
   if (formKey.startsWith('apar')) {
     const typeStr = String(item.type || '').trim();
     const snStr = String(item.sn || '').trim();
+    const penempatanStr = String(item.penempatan || '').trim();
+    const remarksStr = String(item.remarks || '').trim();
     const isTypeBlank = !typeStr || typeStr === '-' || typeStr.toLowerCase() === 'null' || typeStr.toLowerCase() === 'undefined';
     const isSnBlank = !snStr || snStr === '-' || snStr.toLowerCase() === 'null' || snStr.toLowerCase() === 'undefined';
-    return isTypeBlank && isSnBlank;
+    const isPenempatanBlank = !penempatanStr || penempatanStr === '-' || penempatanStr.toLowerCase() === 'null' || penempatanStr.toLowerCase() === 'undefined';
+    const isRemarksBlank = !remarksStr || remarksStr === '-' || remarksStr.toLowerCase() === 'null' || remarksStr.toLowerCase() === 'undefined';
+    return isTypeBlank && isSnBlank && isPenempatanBlank && isRemarksBlank;
   }
 
   if (formKey === 'apd') {
@@ -269,6 +273,7 @@ export function isRowEmpty(item, formKey = '') {
   if (formKey === 'scba') {
     const snStr = String(item.sn || '').trim();
     const penempatanStr = String(item.penempatan || '').trim();
+    const volumeStr = String(item.volume || '').trim();
     const certVal = item.certExpireDate || item.certValidDate || item.certDate || item.cert;
     const hasRealCond = (item.pressure && item.pressure !== 'N/A') ||
                         (item.hose && item.hose !== 'N/A') ||
@@ -278,7 +283,8 @@ export function isRowEmpty(item, formKey = '') {
                         (certVal && certVal !== '-' && certVal !== '');
     const isSnBlank = !snStr || snStr === '-' || snStr.toLowerCase() === 'null' || snStr.toLowerCase() === 'undefined';
     const isPenempatanBlank = !penempatanStr || penempatanStr === '-' || penempatanStr.toLowerCase() === 'null' || penempatanStr.toLowerCase() === 'undefined';
-    return isSnBlank && isPenempatanBlank && !hasRealCond;
+    const isVolumeBlank = !volumeStr || volumeStr === '-' || volumeStr.toLowerCase() === 'null' || volumeStr.toLowerCase() === 'undefined';
+    return isSnBlank && isPenempatanBlank && isVolumeBlank && !hasRealCond;
   }
 
   if (formKey === 'harness') {
@@ -586,15 +592,20 @@ export function normalizeInspectionForExport(payload, explicitFormKey = null) {
 
   const formKey = explicitFormKey || detectFormKey(payload);
   const formMeta = FORM_META_MAP[formKey] || FORM_META_MAP.apar;
-  const rigNo = payload.rig_no || data.rig_no || data.rigNo || data.rig_no_dept || 'BMS 01';
-  const tanggal = payload.tanggal || data.tanggal || data.inspectionDate || data.period || new Date().toISOString().split('T')[0];
-  const lokasi = payload.lokasi || data.lokasi || data.location || data.rigLocation || 'Lokasi Rig';
-  const statusRig = payload.status_rig || data.status_rig || data.statusRig || 'Operating';
+  const metaObj = (data && data.meta) ? data.meta : {};
+  const rigNo = payload.rig_no || data.rig_no || data.rigNo || data.rig_no_dept || metaObj.rigNo || 'BMS 01';
+  const tanggal = payload.tanggal || data.tanggal || data.inspectionDate || metaObj.tanggal || metaObj.inspectionDate || data.period || new Date().toISOString().split('T')[0];
+  const lastInspectionDate = payload.last_inspection_date || payload.lastInspectionDate || payload.lastInspection || data.last_inspection_date || data.lastInspectionDate || data.lastInspection || metaObj.lastInspectionDate || metaObj.last_inspection_date || metaObj.lastInspection || '';
+  const rawLokasi = payload.lokasi || payload.rig_location || data.lokasi || data.location || data.rigLocation || metaObj.lokasi || metaObj.location || metaObj.rigLocation || '';
+  const lokasiClean = String(rawLokasi || '').trim();
+  const lokasi = (lokasiClean && lokasiClean !== 'Lokasi Rig' && lokasiClean !== 'Area Rig Operasional') ? lokasiClean : '-';
+  const rawStatusRig = payload.status_rig || payload.statusRig || data.status_rig || data.statusRig || metaObj.statusRig || metaObj.status_rig || '';
+  const statusRig = String(rawStatusRig || '').trim() || '-';
   const rekomendasi = payload.rekomendasi || data.rekomendasi || data.remarks || data.catatan || '';
   const hfoName = payload.hfo_name || data.hfo_name || data.hfoName || data.hesOfficerName || data.hesFieldOfficer || data.inspected_by || data.inspectedBy || data.wsrName || '';
   const derrickmanName = payload.derrickman_name || data.derrickman_name || data.derrickmanName || data.userName || '';
   const toolPusherName = payload.tool_pusher_name || data.tool_pusher_name || data.toolPusherName || data.toolPusher || data.acknowledged_by || data.acknowledgedBy || '';
-  const signatures = payload.signatures || data.signatures || (data.meta && data.meta.signatures) || {};
+  const signatures = payload.signatures || data.signatures || metaObj.signatures || {};
 
   let items = data.items || data.karyawan_data || data.rows || data.checklist || [];
   if (!Array.isArray(items)) items = [];
@@ -621,6 +632,7 @@ export function normalizeInspectionForExport(payload, explicitFormKey = null) {
     formMeta,
     rigNo,
     tanggal,
+    lastInspectionDate,
     lokasi,
     statusRig,
     rekomendasi,
@@ -643,6 +655,7 @@ export async function exportToPdf(inspectionData, explicitFormKey = null) {
     formMeta,
     rigNo,
     tanggal,
+    lastInspectionDate,
     lokasi,
     statusRig,
     rekomendasi,
@@ -675,8 +688,8 @@ export async function exportToPdf(inspectionData, explicitFormKey = null) {
   const headerY = margin;
   const headerHeight = 20;
 
-  // Garis luar header
-  doc.setDrawColor(40, 40, 40);
+  // Garis luar header (Monokrom Hitam Tajam #000000, border-radius 0)
+  doc.setDrawColor(0, 0, 0);
   doc.setLineWidth(0.3);
   doc.rect(margin, headerY, contentWidth, headerHeight);
 
@@ -690,13 +703,13 @@ export async function exportToPdf(inspectionData, explicitFormKey = null) {
     } catch {
       doc.setFont('helvetica', 'bold');
       doc.setFontSize(9.5);
-      doc.setTextColor(20, 20, 20);
+      doc.setTextColor(0, 0, 0);
       doc.text('PT. BESMINDO MATERI SEWATAMA', margin + 4, headerY + 11);
     }
   } else {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(9.5);
-    doc.setTextColor(20, 20, 20);
+    doc.setTextColor(0, 0, 0);
     doc.text('PT. BESMINDO MATERI SEWATAMA', margin + 4, headerY + 11);
   }
 
@@ -706,29 +719,30 @@ export async function exportToPdf(inspectionData, explicitFormKey = null) {
   const col2Width = contentWidth - col1Width - col3Width;
   doc.line(margin + col1Width + col2Width, headerY, margin + col1Width + col2Width, headerY + headerHeight);
 
-  doc.setFillColor(250, 250, 250);
-  doc.rect(col2X, headerY, col2Width, headerHeight, 'F');
+  doc.setFillColor(255, 255, 255);
+  doc.rect(col2X + 0.15, headerY + 0.15, col2Width - 0.3, headerHeight - 0.3, 'F');
 
   doc.setFont('helvetica', 'bold');
   doc.setFontSize(10.5);
-  doc.setTextColor(20, 20, 20);
+  doc.setTextColor(0, 0, 0);
   doc.text(formMeta.title, col2X + (col2Width / 2), headerY + 8.5, { align: 'center' });
 
   doc.setFont('helvetica', 'italic');
   doc.setFontSize(7.2);
-  doc.setTextColor(80, 80, 80);
+  doc.setTextColor(40, 40, 40);
   doc.text(formMeta.subtitle, col2X + (col2Width / 2), headerY + 14.5, { align: 'center' });
 
   // Kolom 3: Dokumen Meta (Kanan - 3 Baris Terbagi Rapi)
   const col3X = margin + col1Width + col2Width;
   const rowHeight = headerHeight / 3;
 
+  doc.setDrawColor(0, 0, 0);
   doc.line(col3X, headerY + rowHeight, margin + contentWidth, headerY + rowHeight);
   doc.line(col3X, headerY + (rowHeight * 2), margin + contentWidth, headerY + (rowHeight * 2));
 
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.8);
-  doc.setTextColor(40, 40, 40);
+  doc.setTextColor(0, 0, 0);
 
   // Baris 1: No. Formulir
   doc.text('No. Formulir', col3X + 2.5, headerY + 4.5);
@@ -748,49 +762,50 @@ export async function exportToPdf(inspectionData, explicitFormKey = null) {
   doc.text(`:  ${formMeta.effectiveDate}`, col3X + 21, headerY + (rowHeight * 2) + 4.5);
 
   /* ─────────────────────────────────────────────────────────────────────────────
-     SUB-HEADER METADATA (Rig, Tanggal, Lokasi, Status Rig)
+     SUB-HEADER METADATA 5 FIELD WAJIB (GRID MONOKROM 2 BARIS x 3 KOLOM ISO)
   ───────────────────────────────────────────────────────────────────────────── */
   const subMetaY = headerY + headerHeight;
-  const subMetaHeight = 6.8;
-  doc.setLineWidth(0.3);
-  doc.rect(margin, subMetaY, contentWidth, subMetaHeight);
-  doc.setFillColor(248, 250, 252);
-  doc.rect(margin, subMetaY, contentWidth, subMetaHeight, 'F');
-
-  const metaCols = 4;
+  const metaRowH = 6.5;
+  const subMetaHeight = metaRowH * 2;
+  const metaCols = 3;
   const metaColWidth = contentWidth / metaCols;
   const formattedDate = formatDateDisplay(tanggal);
+  const formattedLastDate = lastInspectionDate ? formatDateDisplay(lastInspectionDate) : '-';
+  const displayStatusRig = (!statusRig || statusRig === '-') ? '-' : String(statusRig).trim();
 
-  doc.setFontSize(7.5);
-  doc.setTextColor(20, 20, 20);
+  // Kotak luar 2x3 + garis kisi dalam hitam tajam (#000000), border-radius 0
+  doc.setFillColor(255, 255, 255);
+  doc.setDrawColor(0, 0, 0);
+  doc.setLineWidth(0.3);
+  doc.rect(margin, subMetaY, contentWidth, subMetaHeight, 'FD');
+  doc.line(margin, subMetaY + metaRowH, margin + contentWidth, subMetaY + metaRowH);
+  doc.line(margin + metaColWidth, subMetaY, margin + metaColWidth, subMetaY + subMetaHeight);
+  doc.line(margin + (metaColWidth * 2), subMetaY, margin + (metaColWidth * 2), subMetaY + subMetaHeight);
 
-  // Rig
-  doc.setFont('helvetica', 'bold');
-  doc.text('Rig', margin + 2.5, subMetaY + 4.7);
-  doc.setTextColor(30, 58, 138); // Navy
-  doc.text(`:  ${rigNo}`, margin + 14, subMetaY + 4.7);
-  doc.setTextColor(20, 20, 20);
+  const isPortraitLayout = contentWidth < 220;
+  doc.setFontSize(isPortraitLayout ? 6.4 : 7.2);
+  doc.setTextColor(0, 0, 0);
 
-  // Tanggal
-  doc.setFont('helvetica', 'bold');
-  doc.text('Tanggal', margin + metaColWidth + 2.5, subMetaY + 4.7);
-  doc.setFont('helvetica', 'normal');
-  doc.text(`:  ${formattedDate}`, margin + metaColWidth + 18, subMetaY + 4.7);
+  const drawMetaCell = (colIdx, rowIdx, label, value) => {
+    const cellX = margin + (colIdx * metaColWidth);
+    const cellY = subMetaY + (rowIdx * metaRowH) + 4.3;
+    doc.setFont('helvetica', 'bold');
+    doc.setTextColor(0, 0, 0);
+    doc.text(label, cellX + 2.2, cellY);
+    const colonX = cellX + 2.2 + doc.getTextWidth(label) + 1.2;
+    doc.setFont('helvetica', 'normal');
+    doc.setTextColor(0, 0, 0);
+    doc.text(`: ${value || '-'}`, colonX, cellY, { maxWidth: Math.max(metaColWidth - (colonX - cellX) - 2, 12) });
+  };
 
-  // Lokasi
-  doc.setFont('helvetica', 'bold');
-  doc.text('Lokasi', margin + (metaColWidth * 2) + 2.5, subMetaY + 4.7);
-  doc.setFont('helvetica', 'normal');
-  doc.text(`:  ${lokasi || 'Lokasi Rig'}`, margin + (metaColWidth * 2) + 16, subMetaY + 4.7);
+  // Baris 1: Rig | Tanggal Pemeriksaan | Tanggal Pemeriksaan Terakhir
+  drawMetaCell(0, 0, 'Rig', rigNo || '-');
+  drawMetaCell(1, 0, 'Tanggal Pemeriksaan', formattedDate);
+  drawMetaCell(2, 0, 'Tanggal Pemeriksaan Terakhir', formattedLastDate);
 
-  // Status Rig
-  doc.setFont('helvetica', 'bold');
-  doc.text('Status Rig', margin + (metaColWidth * 3) + 2.5, subMetaY + 4.7);
-  doc.setFont('helvetica', 'normal');
-  const displayStatusRig = (!statusRig || statusRig.trim().toLowerCase() === 'op' || statusRig.trim().toLowerCase() === 'operating')
-    ? 'Operating'
-    : statusRig;
-  doc.text(`:  ${displayStatusRig}`, margin + (metaColWidth * 3) + 20, subMetaY + 4.7);
+  // Baris 2: Lokasi | Status Rig | (Sel grid ke-6 bersih)
+  drawMetaCell(0, 1, 'Lokasi', lokasi || '-');
+  drawMetaCell(1, 1, 'Status Rig', displayStatusRig);
 
   /* ─────────────────────────────────────────────────────────────────────────────
      LEGEND BOX KETERANGAN KONDISI (Responsive & Anti-Overflow Portrait / Landscape)
@@ -1111,6 +1126,7 @@ export async function exportToPdf(inspectionData, explicitFormKey = null) {
         { content: 'NO', rowSpan: 3, styles: { valign: 'middle', halign: 'center' } },
         { content: 'MERK, TYPE / SERIAL NO', rowSpan: 3, styles: { valign: 'middle', halign: 'center' } },
         { content: 'PENEMPATAN', rowSpan: 3, styles: { valign: 'middle', halign: 'center' } },
+        { content: 'VOLUME', rowSpan: 3, styles: { valign: 'middle', halign: 'center' } },
         { content: 'C O N D I T I O N', colSpan: 14, styles: { valign: 'middle', halign: 'center', fontStyle: 'bold' } },
         { content: 'REKOMENDASI (Catatan)', rowSpan: 3, styles: { valign: 'middle', halign: 'center' } }
       ],
@@ -1144,10 +1160,10 @@ export async function exportToPdf(inspectionData, explicitFormKey = null) {
     }
 
     if (scbaList.length === 0) {
-      scbaList = [1, 2, 3, 4, 5].map(no => ({ no, sn: '', penempatan: '', pressure: '', hose: '', cert: '', certValidDate: '', certExpireDate: '', rubber: '', valve: '', whistle: '', tabung: '', rekomendasi: '' }));
+      scbaList = [1, 2, 3, 4, 5].map(no => ({ no, sn: '', penempatan: '', volume: '', pressure: '', hose: '', cert: '', certValidDate: '', certExpireDate: '', rubber: '', valve: '', whistle: '', tabung: '', rekomendasi: '' }));
     }
     if (elsaList.length === 0) {
-      elsaList = [1, 2].map(no => ({ no, sn: '', penempatan: '', pressure: '', hose: '', cert: '', certValidDate: '', certExpireDate: '', rubber: '', valve: '', whistle: 'N/A', tabung: '', rekomendasi: '', isElsa: true }));
+      elsaList = [1, 2].map(no => ({ no, sn: '', penempatan: '', volume: '', pressure: '', hose: '', cert: '', certValidDate: '', certExpireDate: '', rubber: '', valve: '', whistle: 'N/A', tabung: '', rekomendasi: '', isElsa: true }));
     }
 
     const pairCondition = (val) => {
@@ -1171,7 +1187,7 @@ export async function exportToPdf(inspectionData, explicitFormKey = null) {
     tableBody.push([
       {
         content: 'SCBA SPERIAN 30 MNT :',
-        colSpan: 18,
+        colSpan: 19,
         styles: { fontStyle: 'bold', fillColor: [226, 232, 240], textColor: [15, 23, 42], halign: 'left', cellPadding: 1.5 }
       }
     ]);
@@ -1190,6 +1206,7 @@ export async function exportToPdf(inspectionData, explicitFormKey = null) {
         `${idx + 1}.`,
         it.sn ? `S/N: ${it.sn}` : '-',
         it.penempatan || '-',
+        it.volume || '-',
         pv_v, pv_x,
         hs_v, hs_x,
         ct_berlaku, ct_expire,
@@ -1205,7 +1222,7 @@ export async function exportToPdf(inspectionData, explicitFormKey = null) {
     tableBody.push([
       {
         content: 'ELSA 10 Menit :',
-        colSpan: 18,
+        colSpan: 19,
         styles: { fontStyle: 'bold', fillColor: [226, 232, 240], textColor: [15, 23, 42], halign: 'left', cellPadding: 1.5 }
       }
     ]);
@@ -1223,6 +1240,7 @@ export async function exportToPdf(inspectionData, explicitFormKey = null) {
         `${idx + 1}.`,
         it.sn ? `S/N: ${it.sn}` : '-',
         it.penempatan || '-',
+        it.volume || '-',
         pv_v, pv_x,
         hs_v, hs_x,
         ct_berlaku, ct_expire,
@@ -1236,23 +1254,24 @@ export async function exportToPdf(inspectionData, explicitFormKey = null) {
 
     columnStyles = {
       0: { cellWidth: 8, halign: 'center' },
-      1: { cellWidth: 42, halign: 'left' },
-      2: { cellWidth: 28, halign: 'left' },
-      3: { cellWidth: 8, halign: 'center' },
-      4: { cellWidth: 8, halign: 'center' },
-      5: { cellWidth: 8, halign: 'center' },
-      6: { cellWidth: 8, halign: 'center' },
-      7: { cellWidth: 15, halign: 'center', fontSize: 5 },
-      8: { cellWidth: 15, halign: 'center', fontSize: 5 },
-      9: { cellWidth: 8, halign: 'center' },
-      10: { cellWidth: 8, halign: 'center' },
-      11: { cellWidth: 8, halign: 'center' },
-      12: { cellWidth: 8, halign: 'center' },
-      13: { cellWidth: 8, halign: 'center' },
-      14: { cellWidth: 8, halign: 'center' },
-      15: { cellWidth: 8, halign: 'center' },
-      16: { cellWidth: 8, halign: 'center' },
-      17: { halign: 'left' }
+      1: { cellWidth: 38, halign: 'left' },
+      2: { cellWidth: 24, halign: 'left' },
+      3: { cellWidth: 14, halign: 'center' },
+      4: { cellWidth: 7.5, halign: 'center' },
+      5: { cellWidth: 7.5, halign: 'center' },
+      6: { cellWidth: 7.5, halign: 'center' },
+      7: { cellWidth: 7.5, halign: 'center' },
+      8: { cellWidth: 14, halign: 'center', fontSize: 5 },
+      9: { cellWidth: 14, halign: 'center', fontSize: 5 },
+      10: { cellWidth: 7.5, halign: 'center' },
+      11: { cellWidth: 7.5, halign: 'center' },
+      12: { cellWidth: 7.5, halign: 'center' },
+      13: { cellWidth: 7.5, halign: 'center' },
+      14: { cellWidth: 7.5, halign: 'center' },
+      15: { cellWidth: 7.5, halign: 'center' },
+      16: { cellWidth: 7.5, halign: 'center' },
+      17: { cellWidth: 7.5, halign: 'center' },
+      18: { halign: 'left' }
     };
   } else if (formKey === 'firstaid') {
     tableHead = [
@@ -1610,8 +1629,7 @@ export async function exportToPdf(inspectionData, explicitFormKey = null) {
 
   const hfoSig = signatures.hfo || signatures.wfo || {};
   const toolpushSig = signatures.toolpush || {};
-  const derickmanSig = signatures.derickman || signatures.toolpush || signatures.user || {};
-  const rightSig = isHarness ? derickmanSig : toolpushSig;
+  const rightSig = isHarness ? (signatures.toolpush || signatures.derickman || {}) : toolpushSig;
 
   // ── KOLOM KIRI: Inspected by / Diperiksa oleh ──
   doc.setFont('helvetica', 'bold');
@@ -1638,7 +1656,8 @@ export async function exportToPdf(inspectionData, explicitFormKey = null) {
   doc.line(leftColCenter - 24, sigBoxY + 18.5, leftColCenter + 24, sigBoxY + 18.5);
 
   // Nama tercetak
-  const hfoNameText = hfoSig.name || hfoName || '';
+  const leftDefaultName = isHarness ? 'HES Field Officer / Derickman' : 'HES Field Officer';
+  const hfoNameText = hfoSig.name || hfoName || (isHarness ? norm.derrickmanName : '') || '';
   if (hfoNameText) {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(6.8);
@@ -1650,7 +1669,7 @@ export async function exportToPdf(inspectionData, explicitFormKey = null) {
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.2);
   doc.setTextColor(40, 40, 40);
-  doc.text('HES Field Officer', leftColCenter, sigBoxY + 24.5, { align: 'center' });
+  doc.text(leftDefaultName, leftColCenter, sigBoxY + 24.5, { align: 'center' });
 
   // ── KOLOM KANAN: Acknowledged by / Diketahui Oleh ──
   doc.setFont('helvetica', 'bold');
@@ -1677,8 +1696,8 @@ export async function exportToPdf(inspectionData, explicitFormKey = null) {
   doc.line(rightColCenter - 24, sigBoxY + 18.5, rightColCenter + 24, sigBoxY + 18.5);
 
   // Nama tercetak
-  const defaultRightName = isHarness ? 'Derickman' : 'Tool Pusher';
-  const rightNameText = rightSig.name || (isHarness ? (norm.derrickmanName || defaultRightName) : (toolPusherName || defaultRightName)) || defaultRightName;
+  const defaultRightName = 'Tool Pusher';
+  const rightNameText = rightSig.name || toolPusherName || defaultRightName;
   if (rightNameText) {
     doc.setFont('helvetica', 'bold');
     doc.setFontSize(6.8);
@@ -1686,8 +1705,8 @@ export async function exportToPdf(inspectionData, explicitFormKey = null) {
     doc.text(rightNameText, rightColCenter, sigBoxY + 21.2, { align: 'center' });
   }
 
-  // Jabatan / Subtitle Bawah (Derickman khusus Harness, Tool Pusher untuk lainnya)
-  const rightRoleSub = isHarness ? 'Derickman' : 'Tool Pusher';
+  // Jabatan / Subtitle Bawah
+  const rightRoleSub = 'Tool Pusher';
   doc.setFont('helvetica', 'normal');
   doc.setFontSize(6.2);
   doc.setTextColor(40, 40, 40);
@@ -1734,10 +1753,12 @@ export async function exportToExcel(inspectionData, explicitFormKey = null) {
     formMeta,
     rigNo,
     tanggal,
+    lastInspectionDate,
     lokasi,
     statusRig,
     rekomendasi,
     hfoName,
+    derrickmanName,
     toolPusherName,
     signatures,
     items,
@@ -1782,14 +1803,12 @@ export async function exportToExcel(inspectionData, explicitFormKey = null) {
 
   // ── Metadata Inspeksi ──
   ws.addRow(['INFORMASI INSPEKSI']);
-  ws.addRow(['Rig No:', rigNo, 'Tanggal:', formatDateDisplay(tanggal)]);
-  ws.addRow(['Lokasi:', lokasi || 'Lokasi Rig', 'Status Rig:', statusRig || 'Operating']);
-  const hfoLabel = 'Inspected by (HES Field Officer):';
-  const hfoVal = signatures?.hfo?.name || signatures?.wfo?.name || hfoName || '-';
-  const rightLabel = formKey === 'harness' ? 'Acknowledged by (Derickman):' : 'Acknowledged by (Tool Pusher):';
-  const rightVal = formKey === 'harness'
-    ? (signatures?.derickman?.name || signatures?.toolpush?.name || derrickmanName || '-')
-    : (signatures?.toolpush?.name || toolPusherName || '-');
+  ws.addRow(['Rig No:', rigNo || '-', 'Tanggal Pemeriksaan:', formatDateDisplay(tanggal), 'Tanggal Pemeriksaan Terakhir:', lastInspectionDate ? formatDateDisplay(lastInspectionDate) : '-']);
+  ws.addRow(['Lokasi:', lokasi || '-', 'Status Rig:', statusRig || '-']);
+  const hfoLabel = formKey === 'harness' ? 'Inspected by (HES Field Officer / Derickman):' : 'Inspected by (HES Field Officer):';
+  const hfoVal = signatures?.hfo?.name || signatures?.wfo?.name || hfoName || (formKey === 'harness' ? derrickmanName : '') || '-';
+  const rightLabel = 'Acknowledged by (Tool Pusher):';
+  const rightVal = signatures?.toolpush?.name || toolPusherName || (formKey === 'harness' ? signatures?.derickman?.name : '') || '-';
   ws.addRow([hfoLabel, hfoVal, rightLabel, rightVal]);
   ws.addRow([]);
 
@@ -1914,7 +1933,7 @@ export async function exportToExcel(inspectionData, explicitFormKey = null) {
     });
   } else if (formKey === 'scba') {
     headers = [
-      'No', 'Kategori Alat', 'Serial No (SN)', 'Penempatan',
+      'No', 'Kategori Alat', 'Serial No (SN)', 'Penempatan', 'Volume',
       'Pressure Volume', 'Hose', 'Certificate (Berlaku)', 'Certificate (Expire)', 'Rubber Masker & Tail', 'Valve & Connection', 'Whistle', 'Tabung',
       'Rekomendasi'
     ];
@@ -1929,10 +1948,10 @@ export async function exportToExcel(inspectionData, explicitFormKey = null) {
     }
 
     if (scbaList.length === 0) {
-      scbaList = [1, 2, 3, 4, 5].map(no => ({ no, sn: '', penempatan: '', pressure: '', hose: '', cert: '', certValidDate: '', certExpireDate: '', rubber: '', valve: '', whistle: '', tabung: '', rekomendasi: '' }));
+      scbaList = [1, 2, 3, 4, 5].map(no => ({ no, sn: '', penempatan: '', volume: '', pressure: '', hose: '', cert: '', certValidDate: '', certExpireDate: '', rubber: '', valve: '', whistle: '', tabung: '', rekomendasi: '' }));
     }
     if (elsaList.length === 0) {
-      elsaList = [1, 2].map(no => ({ no, sn: '', penempatan: '', pressure: '', hose: '', cert: '', certValidDate: '', certExpireDate: '', rubber: '', valve: '', whistle: 'N/A', tabung: '', rekomendasi: '', isElsa: true }));
+      elsaList = [1, 2].map(no => ({ no, sn: '', penempatan: '', volume: '', pressure: '', hose: '', cert: '', certValidDate: '', certExpireDate: '', rubber: '', valve: '', whistle: 'N/A', tabung: '', rekomendasi: '', isElsa: true }));
     }
 
     const formatCertDate = (val) => {
@@ -1964,6 +1983,7 @@ export async function exportToExcel(inspectionData, explicitFormKey = null) {
         'SCBA SPERIAN 30 MNT',
         it.sn || '-',
         it.penempatan || '-',
+        it.volume || '-',
         sanitizeCondition(it.pressure, false),
         sanitizeCondition(it.hose, false),
         getCertValid(it),
@@ -1982,6 +2002,7 @@ export async function exportToExcel(inspectionData, explicitFormKey = null) {
         'ELSA 10 Menit',
         it.sn || '-',
         it.penempatan || '-',
+        it.volume || '-',
         sanitizeCondition(it.pressure, false),
         sanitizeCondition(it.hose, false),
         getCertValid(it),
@@ -2114,15 +2135,15 @@ export async function exportToExcel(inspectionData, explicitFormKey = null) {
   sigHeaderRow.getCell(1).font = { bold: true, size: 9.5, color: { argb: 'FF1E293B' } };
 
   const hfoSigObj = signatures?.hfo || signatures?.wfo || {};
-  const rightSigObj = formKey === 'harness' ? (signatures?.derickman || signatures?.toolpush || {}) : (signatures?.toolpush || {});
-  const rightTitle = formKey === 'harness' ? 'ACKNOWLEDGED BY (DERICKMAN):' : 'ACKNOWLEDGED BY (TOOL PUSHER):';
-  const rightNameStr = formKey === 'harness'
-    ? (rightSigObj.name || derrickmanName || 'Derickman')
-    : (rightSigObj.name || toolPusherName || 'Tool Pusher');
+  const rightSigObj = signatures?.toolpush || (formKey === 'harness' ? signatures?.derickman : null) || {};
+  const leftTitle = formKey === 'harness' ? 'INSPECTED BY (HES FIELD OFFICER / DERICKMAN):' : 'INSPECTED BY (HES FIELD OFFICER):';
+  const leftNameStr = hfoSigObj.name || hfoName || (formKey === 'harness' ? (derrickmanName || 'HES Field Officer / Derickman') : 'HES Officer');
+  const rightTitle = 'ACKNOWLEDGED BY (TOOL PUSHER):';
+  const rightNameStr = rightSigObj.name || toolPusherName || 'Tool Pusher';
 
   ws.addRow([
-    'INSPECTED BY (HES FIELD OFFICER):',
-    hfoSigObj.name || hfoName || 'HES Officer',
+    leftTitle,
+    leftNameStr,
     'Status Verifikasi:',
     hfoSigObj.image ? 'Terverifikasi Digital' : 'Belum Ditandatangani',
     'Tanggal:',
@@ -2171,13 +2192,13 @@ export async function exportToExcel(inspectionData, explicitFormKey = null) {
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  window.URL.revokeObjectURL(url);
+  setTimeout(() => window.URL.revokeObjectURL(url), 5000);
 
   return filename;
 }
 
 // ── 6. EKSPOR REKAPITULASI BULANAN KE EXCEL DENGAN EXCELJS ─────────────
-export async function exportMonthlyRecapExcel(inspections = [], filterLabel = 'Semua') {
+export async function exportMonthlyRecapExcel(inspections = [], filterLabel = 'Semua', customFilename = null) {
   if (!Array.isArray(inspections) || inspections.length === 0) {
     alert('Tidak ada data inspeksi yang dapat diekspor.');
     return;
@@ -2215,7 +2236,8 @@ export async function exportMonthlyRecapExcel(inspections = [], filterLabel = 'S
   ws.getRow(3).font = { italic: true, size: 9, color: { argb: 'FF475569' } };
 
   const tableHeaders = [
-    'No', 'ID Laporan', 'Rig No', 'Formulir HSE', 'Tanggal Inspeksi',
+    'No', 'ID Laporan', 'Rig No', 'Formulir HSE', 'Tanggal Pemeriksaan',
+    'Tgl Pemeriksaan Terakhir', 'Lokasi', 'Status Rig',
     'Status Laporan', 'HFO (HES Officer)', 'Status TTD HFO',
     'Tool Pusher', 'Status TTD Toolpusher', 'Rekomendasi / Catatan'
   ];
@@ -2233,13 +2255,19 @@ export async function exportMonthlyRecapExcel(inspections = [], filterLabel = 'S
     const norm = normalizeInspectionForExport(insp);
     const hfoSigned = !!(norm.signatures?.hfo?.image || norm.signatures?.wfo?.image);
     const toolpushSigned = !!(norm.signatures?.toolpush?.image || norm.signatures?.derickman?.image);
+    const rawTypeLower = String(insp.form_type || '').toLowerCase();
+    const isAparKeyword = rawTypeLower.includes('apar') || rawTypeLower.includes('pemadam') || rawTypeLower.includes('extinguisher') || rawTypeLower.includes('13/fo/hse');
+    const resolvedFormLabel = insp.form_data?.template_title || insp.form_data?.form_name || ((norm.formKey === 'apar' && !isAparKeyword && insp.form_type) ? insp.form_type : (norm.formMeta?.title || insp.form_type || '-'));
 
     const row = ws.addRow([
       idx + 1,
       insp.id || '-',
       norm.rigNo,
-      norm.formMeta?.title || insp.form_type,
+      resolvedFormLabel,
       formatDateDisplay(norm.tanggal),
+      norm.lastInspectionDate ? formatDateDisplay(norm.lastInspectionDate) : '-',
+      norm.lokasi || '-',
+      norm.statusRig || '-',
       insp.status === 'submitted' ? 'Submitted (Sah)' : 'Draft (Sedang Diisi)',
       norm.signatures?.hfo?.name || norm.signatures?.wfo?.name || norm.hfoName || '-',
       hfoSigned ? 'Sudah TTD' : 'Belum',
@@ -2252,7 +2280,7 @@ export async function exportMonthlyRecapExcel(inspections = [], filterLabel = 'S
     row.eachCell((cell, colNum) => {
       cell.border = thinBorder;
       cell.font = { size: 9, name: 'Arial' };
-      if (colNum === 1 || colNum === 2 || colNum === 3 || colNum === 5 || colNum === 6 || colNum === 8 || colNum === 10) {
+      if (colNum === 1 || colNum === 2 || colNum === 3 || colNum === 5 || colNum === 6 || colNum === 8 || colNum === 9 || colNum === 11 || colNum === 13) {
         cell.alignment = { vertical: 'middle', horizontal: 'center' };
       } else {
         cell.alignment = { vertical: 'middle', horizontal: 'left', wrapText: true };
@@ -2270,7 +2298,7 @@ export async function exportMonthlyRecapExcel(inspections = [], filterLabel = 'S
   });
   if (ws.getColumn(1)) ws.getColumn(1).width = 6;
 
-  const filename = `REKAP_INSPEKSI_HSE_${new Date().toISOString().split('T')[0]}.xlsx`;
+  const filename = customFilename || `REKAP_INSPEKSI_HSE_${new Date().toISOString().split('T')[0]}.xlsx`;
   const buffer = await workbook.xlsx.writeBuffer();
   const blob = new Blob([buffer], { type: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet' });
   const url = window.URL.createObjectURL(blob);
@@ -2280,7 +2308,7 @@ export async function exportMonthlyRecapExcel(inspections = [], filterLabel = 'S
   document.body.appendChild(a);
   a.click();
   document.body.removeChild(a);
-  window.URL.revokeObjectURL(url);
+  setTimeout(() => window.URL.revokeObjectURL(url), 5000);
 
   return filename;
 }

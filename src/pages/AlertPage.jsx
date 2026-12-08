@@ -247,7 +247,14 @@ export default function AlertPage() {
         }
       }
 
-      const res = await fetch(`${API_BASE_URL}/api/inspections/alerts?${params.toString()}`);
+      if (!silent) {
+        setAlertItems([]);
+      }
+      const authToken = typeof window !== 'undefined' ? localStorage.getItem('bms_token') : null;
+      const res = await fetch(`${API_BASE_URL}/api/inspections/alerts?${params.toString()}`, {
+        cache: 'no-store',
+        headers: authToken ? { 'Authorization': `Bearer ${authToken}` } : {}
+      });
       if (!res.ok) {
         throw new Error(`HTTP ${res.status}: Gagal menghubungi server`);
       }
@@ -287,13 +294,21 @@ export default function AlertPage() {
     // Panggilan API pertama kali saat halaman dibuka
     fetchAlerts();
 
+    const handleRealtimeSync = () => fetchAlerts(true);
+    window.addEventListener('bms:data-updated', handleRealtimeSync);
+    window.addEventListener('bms:auth-changed', handleRealtimeSync);
+
     // Polling data baru setiap 1 menit (60000 ms)
     const pollingInterval = setInterval(() => {
       fetchAlerts(true);
     }, 60000);
 
     // Cleanup wajib agar tidak dobel request saat pindah halaman
-    return () => clearInterval(pollingInterval);
+    return () => {
+      clearInterval(pollingInterval);
+      window.removeEventListener('bms:data-updated', handleRealtimeSync);
+      window.removeEventListener('bms:auth-changed', handleRealtimeSync);
+    };
   }, [fetchAlerts]);
 
   const { rigs: dynamicRigs } = useRigs();
@@ -345,6 +360,8 @@ export default function AlertPage() {
           (item.komponenAlat || item.komponen_alat || '').toLowerCase().includes(q) ||
           (item.catatanTeknisi || item.catatan_temuan || '').toLowerCase().includes(q) ||
           (item.lokasiArea || item.lokasi_area || '').toLowerCase().includes(q) ||
+          (item.penempatan || '').toLowerCase().includes(q) ||
+          (item.statusRig || item.status_rig || '').toLowerCase().includes(q) ||
           (item.catatanPerbaikan || item.catatan_perbaikan || '').toLowerCase().includes(q);
         if (!match) return false;
       }
@@ -388,64 +405,56 @@ export default function AlertPage() {
     return Math.round((rekapClosedItems.length / total) * 100);
   }, [rekapClosedItems.length, rekapOpenItems.length]);
 
-  // Handler Export Excel (.xlsx) dengan 2 Sheet (CLOSED & OPEN)
+  // Handler Export Excel (.xlsx) dengan 2 Sheet (CLOSED & OPEN) + Auto Column Widths
   const handleExportExcel = useCallback(() => {
     const totalCount = rekapClosedItems.length + rekapOpenItems.length;
     if (totalCount === 0) return;
 
     const todayStr = new Date().toISOString().split('T')[0];
 
-    const closedRows = rekapClosedItems.map((item, idx) => ({
+    const mapRekapRow = (item, idx, statusText) => ({
       'No': idx + 1,
-      'Tanggal': item.tanggal || '-',
       'Rig': item.rigNo || item.rig_no || '-',
+      'Tanggal Pemeriksaan': item.tanggal || item.inspectionDate || item.inspection_date || '-',
+      'Tanggal Pemeriksaan Terakhir': item.lastInspectionDate || item.last_inspection_date || '-',
+      'Lokasi': item.lokasiArea || item.lokasi_area || item.lokasi || '-',
+      'Status Rig': item.statusRig || item.status_rig || '-',
       'Formulir': getFormDisplayName(item),
       'Komponen Rusak': cleanKomponenAlat(item.komponenAlat || item.komponen_alat),
-      'Temuan / Catatan Awal': item.catatanTeknisi || item.catatan_temuan || '-',
-      'Lokasi': item.lokasiArea || item.lokasi_area || '-',
+      'Temuan / Catatan': item.catatanTeknisi || item.catatan_temuan || '-',
       'Tindakan Perbaikan': item.catatanPerbaikan || item.catatan_perbaikan || '-',
       'Tanggal Perbaikan': item.tanggalPerbaikan || item.tanggal_perbaikan || '-',
-      'Status': 'CLOSED'
-    }));
+      'Status': statusText
+    });
 
-    const openRows = rekapOpenItems.map((item, idx) => ({
-      'No': idx + 1,
-      'Tanggal': item.tanggal || '-',
-      'Rig': item.rigNo || item.rig_no || '-',
-      'Formulir': getFormDisplayName(item),
-      'Komponen Rusak': cleanKomponenAlat(item.komponenAlat || item.komponen_alat),
-      'Temuan / Catatan Awal': item.catatanTeknisi || item.catatan_temuan || '-',
-      'Lokasi': item.lokasiArea || item.lokasi_area || '-',
-      'Tindakan Perbaikan': item.catatanPerbaikan || item.catatan_perbaikan || '-',
-      'Tanggal Perbaikan': item.tanggalPerbaikan || item.tanggal_perbaikan || '-',
-      'Status': (item.statusAlert || item.status_alert || 'OPEN').toUpperCase()
-    }));
+    const closedRows = rekapClosedItems.map((item, idx) => mapRekapRow(item, idx, 'CLOSED'));
+    const openRows = rekapOpenItems.map((item, idx) =>
+      mapRekapRow(item, idx, (item.statusAlert || item.status_alert || 'OPEN').toUpperCase())
+    );
 
-    const colWidths = [
-      { wch: 6 },
-      { wch: 14 },
-      { wch: 10 },
-      { wch: 32 },
-      { wch: 30 },
-      { wch: 45 },
-      { wch: 22 },
-      { wch: 45 },
-      { wch: 18 },
-      { wch: 14 }
-    ];
+    const calcAutoCols = (rows, emptyPlaceholder) => {
+      const targetRows = rows.length > 0 ? rows : [emptyPlaceholder];
+      const keys = Object.keys(targetRows[0]);
+      return keys.map((key, cIdx) => {
+        let maxLen = key.length;
+        for (const r of targetRows) {
+          const val = r[key] != null ? String(r[key]) : '';
+          maxLen = Math.max(maxLen, val.length);
+        }
+        return { wch: cIdx === 0 ? Math.max(maxLen + 3, 6) : Math.min(maxLen + 4, 48) };
+      });
+    };
 
     const wb = XLSX.utils.book_new();
 
-    const wsClosed = XLSX.utils.json_to_sheet(
-      closedRows.length > 0 ? closedRows : [{ 'Keterangan': 'Tidak ada data temuan selesai (CLOSED) pada filter ini' }]
-    );
-    wsClosed['!cols'] = colWidths;
+    const emptyClosed = { 'Keterangan': 'Tidak ada data temuan selesai (CLOSED) pada filter ini' };
+    const wsClosed = XLSX.utils.json_to_sheet(closedRows.length > 0 ? closedRows : [emptyClosed]);
+    wsClosed['!cols'] = calcAutoCols(closedRows, emptyClosed);
     XLSX.utils.book_append_sheet(wb, wsClosed, 'Selesai (CLOSED)');
 
-    const wsOpen = XLSX.utils.json_to_sheet(
-      openRows.length > 0 ? openRows : [{ 'Keterangan': 'Tidak ada data temuan belum selesai (OPEN) pada filter ini' }]
-    );
-    wsOpen['!cols'] = colWidths;
+    const emptyOpen = { 'Keterangan': 'Tidak ada data temuan belum selesai (OPEN) pada filter ini' };
+    const wsOpen = XLSX.utils.json_to_sheet(openRows.length > 0 ? openRows : [emptyOpen]);
+    wsOpen['!cols'] = calcAutoCols(openRows, emptyOpen);
     XLSX.utils.book_append_sheet(wb, wsOpen, 'Belum Selesai (OPEN)');
 
     const fileName = `Rekap_Temuan_HSE_Besmindo_${todayStr}.xlsx`;
@@ -514,11 +523,11 @@ export default function AlertPage() {
     const closedBody = rekapClosedItems.length > 0
       ? rekapClosedItems.map((item, idx) => [
           idx + 1,
-          `${item.tanggal || '-'}\n${item.rigNo || item.rig_no || '-'}`,
+          `${item.tanggal || '-'}\n${item.rigNo || item.rig_no || '-'}${item.lastInspectionDate ? `\nLast: ${item.lastInspectionDate}` : ''}`,
           getFormDisplayName(item),
           cleanKomponenAlat(item.komponenAlat || item.komponen_alat),
           item.catatanTeknisi || item.catatan_temuan || '-',
-          item.lokasiArea || item.lokasi_area || '-',
+          `${item.lokasiArea || item.lokasi_area || '-'}${item.statusRig ? `\n(${item.statusRig})` : ''}`,
           `${item.catatanPerbaikan || item.catatan_perbaikan || '-'}${item.diperbaikiOleh ? `\n(Oleh: ${item.diperbaikiOleh})` : ''}`,
           item.tanggalPerbaikan || item.tanggal_perbaikan || '-'
         ])
@@ -527,7 +536,7 @@ export default function AlertPage() {
     autoTable(doc, {
       startY: currentY + 3,
       margin: { left: margin, right: margin },
-      head: [['No', 'Tanggal & Rig', 'Formulir', 'Komponen Rusak', 'Temuan / Catatan Awal', 'Lokasi', 'Tindakan Perbaikan', 'Tgl Selesai']],
+      head: [['No', 'Tanggal & Rig', 'Formulir', 'Komponen Rusak', 'Temuan / Catatan Awal', 'Lokasi / Status', 'Tindakan Perbaikan', 'Tgl Selesai']],
       body: closedBody,
       theme: 'grid',
       headStyles: {
@@ -546,11 +555,11 @@ export default function AlertPage() {
       },
       columnStyles: {
         0: { cellWidth: 10, halign: 'center' },
-        1: { cellWidth: 26 },
-        2: { cellWidth: 42 },
-        3: { cellWidth: 38 },
-        4: { cellWidth: 54 },
-        5: { cellWidth: 26 },
+        1: { cellWidth: 28 },
+        2: { cellWidth: 40 },
+        3: { cellWidth: 36 },
+        4: { cellWidth: 52 },
+        5: { cellWidth: 30 },
         6: { cellWidth: 52 },
         7: { cellWidth: 21, halign: 'center' }
       }
@@ -574,11 +583,11 @@ export default function AlertPage() {
     const openBody = rekapOpenItems.length > 0
       ? rekapOpenItems.map((item, idx) => [
           idx + 1,
-          `${item.tanggal || '-'}\n${item.rigNo || item.rig_no || '-'}`,
+          `${item.tanggal || '-'}\n${item.rigNo || item.rig_no || '-'}${item.lastInspectionDate ? `\nLast: ${item.lastInspectionDate}` : ''}`,
           getFormDisplayName(item),
           cleanKomponenAlat(item.komponenAlat || item.komponen_alat),
           item.catatanTeknisi || item.catatan_temuan || '-',
-          item.lokasiArea || item.lokasi_area || '-',
+          `${item.lokasiArea || item.lokasi_area || '-'}${item.statusRig ? `\n(${item.statusRig})` : ''}`,
           item.catatanPerbaikan || item.catatan_perbaikan || 'Menunggu tindakan perbaikan tim rig',
           (item.statusAlert || item.status_alert || 'OPEN').toUpperCase()
         ])
@@ -587,7 +596,7 @@ export default function AlertPage() {
     autoTable(doc, {
       startY: afterTable1Y + 3,
       margin: { left: margin, right: margin },
-      head: [['No', 'Tanggal & Rig', 'Formulir', 'Komponen Rusak', 'Temuan / Catatan Awal', 'Lokasi', 'Catatan Tindakan / HSO', 'Status']],
+      head: [['No', 'Tanggal & Rig', 'Formulir', 'Komponen Rusak', 'Temuan / Catatan Awal', 'Lokasi / Status', 'Catatan Tindakan / HSO', 'Status']],
       body: openBody,
       theme: 'grid',
       headStyles: {
@@ -606,11 +615,11 @@ export default function AlertPage() {
       },
       columnStyles: {
         0: { cellWidth: 10, halign: 'center' },
-        1: { cellWidth: 26 },
-        2: { cellWidth: 42 },
-        3: { cellWidth: 38 },
-        4: { cellWidth: 54 },
-        5: { cellWidth: 26 },
+        1: { cellWidth: 28 },
+        2: { cellWidth: 40 },
+        3: { cellWidth: 36 },
+        4: { cellWidth: 52 },
+        5: { cellWidth: 30 },
         6: { cellWidth: 52 },
         7: { cellWidth: 21, halign: 'center' }
       }
@@ -667,6 +676,8 @@ export default function AlertPage() {
         (item.komponenAlat || item.komponen_alat || '').toLowerCase().includes(q) ||
         (item.catatanTeknisi || item.catatan_temuan || '').toLowerCase().includes(q) ||
         (item.lokasiArea || item.lokasi_area || '').toLowerCase().includes(q) ||
+        (item.penempatan || '').toLowerCase().includes(q) ||
+        (item.statusRig || item.status_rig || '').toLowerCase().includes(q) ||
         (item.catatanPerbaikan || item.catatan_perbaikan || '').toLowerCase().includes(q);
 
       return matchTab && matchRig && matchSearch;
@@ -1415,11 +1426,9 @@ export default function AlertPage() {
                             <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-1">
                               {item.catatanTeknisi || item.catatan_temuan}
                             </div>
-                            {(item.lokasiArea || item.lokasi_area) && (
-                              <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                                • Lokasi: {item.lokasiArea || item.lokasi_area}
-                              </div>
-                            )}
+                            <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                              Lokasi: {item.lokasiArea || item.lokasi_area || item.lokasi || '-'}
+                            </div>
                           </td>
                           <td className="py-3.5 px-4 align-top">
                             <div className="text-[11px] text-slate-700 dark:text-slate-300 font-medium leading-relaxed">
@@ -1550,11 +1559,9 @@ export default function AlertPage() {
                             <div className="text-[11px] text-slate-600 dark:text-slate-400 mt-1">
                               {item.catatanTeknisi || item.catatan_temuan}
                             </div>
-                            {(item.lokasiArea || item.lokasi_area) && (
-                              <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                                • Lokasi: {item.lokasiArea || item.lokasi_area}
-                              </div>
-                            )}
+                            <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                              Lokasi: {item.lokasiArea || item.lokasi_area || item.lokasi || '-'}
+                            </div>
                           </td>
                           <td className="py-3.5 px-4 align-top">
                             <div className="text-[11px] text-slate-700 dark:text-slate-300">
@@ -1816,11 +1823,9 @@ export default function AlertPage() {
                         <div className="text-[11px] text-slate-500 dark:text-slate-400 mt-1 leading-relaxed">
                           {item.catatanTeknisi || item.catatan_temuan}
                         </div>
-                        {(item.lokasiArea || item.lokasi_area) && (
-                          <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
-                            Lokasi: {item.lokasiArea || item.lokasi_area}
-                          </div>
-                        )}
+                        <div className="mt-1 text-[11px] text-slate-500 dark:text-slate-400">
+                          Lokasi: {item.lokasiArea || item.lokasi_area || item.lokasi || '-'}
+                        </div>
                       </td>
 
                       {/* Status Alert (Closed-Loop Status) */}
@@ -2080,9 +2085,7 @@ export default function AlertPage() {
                 <div className="text-[11px] text-slate-500 dark:text-slate-400 pt-1">
                   <strong className="text-slate-700 dark:text-slate-300">Formulir:</strong>{' '}
                   {getFormDisplayName(repairModalItem)}
-                  {(repairModalItem.lokasiArea || repairModalItem.lokasi_area) && (
-                    <span> • Lokasi: {repairModalItem.lokasiArea || repairModalItem.lokasi_area}</span>
-                  )}
+                  {' '}• Lokasi: {repairModalItem.lokasiArea || repairModalItem.lokasi_area || repairModalItem.lokasi || '-'}
                 </div>
               </div>
             </div>

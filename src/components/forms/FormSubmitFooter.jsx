@@ -46,10 +46,29 @@ export default function FormSubmitFooter({
   onReview,
   onReviewComplete,
   recordId,
-  reportId
+  reportId,
+  errorMessage = '',
+  savingDraft = false,
+  isDirty = false
 }) {
   const { user } = useAuth();
   const effectiveIsAdmin = isAdmin || user?.role === 'admin' || user?.username === 'admin_besmindo';
+  const latestSaveErrorRef = useRef('');
+  const progressTimersRef = useRef([]);
+
+  useEffect(() => {
+    const onSaveError = (evt) => {
+      if (evt?.detail?.message) {
+        latestSaveErrorRef.current = evt.detail.message;
+      }
+    };
+    window.addEventListener('bms:save-error', onSaveError);
+    return () => {
+      window.removeEventListener('bms:save-error', onSaveError);
+      progressTimersRef.current.forEach(t => clearTimeout(t));
+      progressTimersRef.current = [];
+    };
+  }, []);
 
   // Modal States
   const [showValidationModal, setShowValidationModal] = useState(false);
@@ -57,6 +76,7 @@ export default function FormSubmitFooter({
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   const [showSuccessModal, setShowSuccessModal] = useState(false);
   const [isApproving, setIsApproving] = useState(false);
+  const [isReturning, setIsReturning] = useState(false);
   const [approvalProgressStep, setApprovalProgressStep] = useState(1);
   const [toast, setToast] = useState({
     show: false,
@@ -64,6 +84,33 @@ export default function FormSubmitFooter({
     title: '',
     message: ''
   });
+
+  const handleBackClick = async () => {
+    if (isReturning || typeof onBack !== 'function') return;
+    setIsReturning(true);
+    try {
+      await onBack();
+    } finally {
+      setIsReturning(false);
+    }
+  };
+
+  const handleManualSaveDraft = async () => {
+    if (isReturning || savingDraft || submitting || typeof onSaveDraft !== 'function') return;
+    latestSaveErrorRef.current = '';
+    const ok = await onSaveDraft();
+    if (ok) {
+      setToast({
+        show: true,
+        type: 'success',
+        title: 'Draft Tersimpan!',
+        message: 'Data sementara berhasil disimpan ke database MySQL & dapat dilanjutkan kapan saja.'
+      });
+    } else {
+      const errMsg = latestSaveErrorRef.current || errorMessage || 'Gagal menyimpan draft ke server database.';
+      triggerValidationModal(errMsg);
+    }
+  };
 
   // Slider State (Slide to Approve)
   const [sliderPosition, setSliderPosition] = useState(0); // 0 to 100%
@@ -136,6 +183,29 @@ export default function FormSubmitFooter({
     // Auto-scroll halus ke komponen formulir yang perlu dilengkapi
     if (typeof document !== 'undefined') {
       const msg = (validationMessage || '').toLowerCase();
+
+      if (msg.includes('lokasi') || msg.includes('status rig') || msg.includes('header')) {
+        const headerEl = document.getElementById('header-metadata') || document.querySelector('[data-header-metadata]');
+        if (headerEl) {
+          headerEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+        const lokInput = document.querySelector('input[name="lokasi"], input[name="location"]');
+        const statusSelect = document.querySelector('input[name="statusRig"], input[name="status_rig"], select[name="statusRig"], select[name="status_rig"]');
+        if (lokInput && !lokInput.value?.trim()) {
+          lokInput.focus();
+          lokInput.classList.add('ring-4', 'ring-rose-500/50', 'transition-all', 'duration-500');
+          setTimeout(() => {
+            lokInput.classList.remove('ring-4', 'ring-rose-500/50');
+          }, 2500);
+        } else if (statusSelect && !statusSelect.value?.trim()) {
+          statusSelect.focus();
+          statusSelect.classList.add('ring-4', 'ring-rose-500/50', 'transition-all', 'duration-500');
+          setTimeout(() => {
+            statusSelect.classList.remove('ring-4', 'ring-rose-500/50');
+          }, 2500);
+        }
+        return;
+      }
 
       if (msg.includes('tanggal pemeriksaan terakhir') || msg.includes('last inspection')) {
         const lastEl = document.querySelector('input[name="lastInspectionDate"], input[name="lastInspection"], [data-last-inspection]');
@@ -229,20 +299,31 @@ export default function FormSubmitFooter({
       }
     }
 
+    latestSaveErrorRef.current = '';
+    progressTimersRef.current.forEach(t => clearTimeout(t));
+    progressTimersRef.current = [];
+
     setIsApproving(true);
     setApprovalProgressStep(1);
 
     // Langkah animasi bertahap (Micro-Steps Verification)
-    setTimeout(() => setApprovalProgressStep(2), 350);
-    setTimeout(() => setApprovalProgressStep(3), 700);
+    progressTimersRef.current.push(setTimeout(() => setApprovalProgressStep(2), 350));
+    progressTimersRef.current.push(setTimeout(() => setApprovalProgressStep(3), 700));
 
     try {
       const success = await onSubmitFinal();
-      if (success === false) {
+      const isOk = success === true || (typeof success === 'object' && success !== null && success.ok !== false && success.success !== false);
+      if (!isOk) {
+        progressTimersRef.current.forEach(t => clearTimeout(t));
+        progressTimersRef.current = [];
         setIsApproving(false);
         setSliderPosition(0);
         setShowConfirmModal(false);
-        triggerValidationModal('Gagal menyimpan! Harap periksa kembali kelengkapan formulir dan tanda tangan.');
+        const exactErr = (typeof success === 'object' && (success?.message || success?.error))
+          || latestSaveErrorRef.current
+          || errorMessage
+          || 'Gagal menyimpan ke server database! Periksa koneksi backend/MySQL serta kelengkapan formulir.';
+        triggerValidationModal(exactErr);
         return;
       }
 
@@ -257,13 +338,16 @@ export default function FormSubmitFooter({
           title: effectiveIsAdmin && status === 'submitted'
             ? 'Pembaruan Data Berhasil Disimpan!'
             : 'Inspeksi Berhasil Disetujui & Disimpan!',
-          message: 'Dokumen telah dikunci secara sah & tercatat ke Admin HSE.'
+          message: 'Dokumen telah dikunci secara sah & tercatat di database MySQL.'
         });
-      }, 950);
+      }, 350);
     } catch (err) {
+      progressTimersRef.current.forEach(t => clearTimeout(t));
+      progressTimersRef.current = [];
       setIsApproving(false);
       setSliderPosition(0);
-      triggerValidationModal('Gagal menyetujui dokumen: ' + err.message);
+      setShowConfirmModal(false);
+      triggerValidationModal('Gagal menyetujui dokumen: ' + (err?.message || latestSaveErrorRef.current || errorMessage || 'Kesalahan server.'));
     }
   };
 
@@ -456,11 +540,12 @@ export default function FormSubmitFooter({
                 {onBack && (
                   <button
                     type="button"
-                    onClick={onBack}
-                    className="flex items-center gap-2 bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs py-2 px-4 rounded-xl shadow-xs hover:shadow-md transition-all duration-200 cursor-pointer whitespace-nowrap flex-shrink-0"
+                    onClick={handleBackClick}
+                    disabled={isReturning}
+                    className="flex items-center gap-2 bg-slate-800 hover:bg-slate-900 text-white font-bold text-xs py-2 px-4 rounded-xl shadow-xs hover:shadow-md transition-all duration-200 cursor-pointer whitespace-nowrap flex-shrink-0 disabled:opacity-60"
                   >
-                    <ArrowLeft className="w-4 h-4 text-white" />
-                    <span>Kembali</span>
+                    {isReturning ? <RefreshCw className="w-4 h-4 text-white animate-spin" /> : <ArrowLeft className="w-4 h-4 text-white" />}
+                    <span>{isReturning ? 'Menyimpan...' : 'Kembali'}</span>
                   </button>
                 )}
               </div>
@@ -509,12 +594,13 @@ export default function FormSubmitFooter({
               )}
               <button
                 type="button"
-                onClick={onBack}
-                className="flex items-center gap-2 bg-white hover:bg-slate-50 active:bg-slate-100 text-slate-800 font-bold text-xs py-2 px-4 rounded-xl border border-slate-300 shadow-xs hover:shadow-md transform hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200 cursor-pointer whitespace-nowrap flex-shrink-0"
+                onClick={handleBackClick}
+                disabled={isReturning}
+                className="flex items-center gap-2 bg-white hover:bg-slate-50 active:bg-slate-100 text-slate-800 font-bold text-xs py-2 px-4 rounded-xl border border-slate-300 shadow-xs hover:shadow-md transform hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200 cursor-pointer whitespace-nowrap flex-shrink-0 disabled:opacity-60"
                 title="Kembali ke Dashboard Utama"
               >
-                <LayoutDashboard className="w-4 h-4 text-slate-600" />
-                <span>Kembali ke Dashboard</span>
+                {isReturning ? <RefreshCw className="w-4 h-4 text-slate-600 animate-spin" /> : <LayoutDashboard className="w-4 h-4 text-slate-600" />}
+                <span>{isReturning ? 'Menyimpan...' : 'Kembali ke Dashboard'}</span>
               </button>
             </div>
           </div>
@@ -532,12 +618,26 @@ export default function FormSubmitFooter({
             <div className="flex items-center gap-2.5 flex-shrink-0 flex-wrap sm:flex-nowrap w-full sm:w-auto justify-end">
               <button
                 type="button"
-                onClick={onBack}
-                className="flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 active:bg-slate-100 text-slate-800 font-bold text-xs shadow-xs hover:shadow-md transform hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200 cursor-pointer whitespace-nowrap flex-shrink-0"
+                onClick={handleBackClick}
+                disabled={isReturning}
+                className="flex items-center gap-1.5 px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 active:bg-slate-100 text-slate-800 font-bold text-xs shadow-xs hover:shadow-md transform hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200 cursor-pointer whitespace-nowrap flex-shrink-0 disabled:opacity-60"
               >
-                <ArrowLeft className="w-3.5 h-3.5 text-slate-700" />
-                <span>Kembali</span>
+                {isReturning ? <RefreshCw className="w-3.5 h-3.5 text-slate-700 animate-spin" /> : <ArrowLeft className="w-3.5 h-3.5 text-slate-700" />}
+                <span>{isReturning ? 'Menyimpan...' : 'Kembali'}</span>
               </button>
+
+              {typeof onSaveDraft === 'function' && (
+                <button
+                  type="button"
+                  onClick={handleManualSaveDraft}
+                  disabled={submitting || savingDraft || isReturning}
+                  className="flex items-center gap-1.5 px-4 py-2 rounded-xl border border-amber-400 bg-amber-50 hover:bg-amber-100 active:bg-amber-200 text-amber-900 font-bold text-xs shadow-xs hover:shadow-md transform hover:-translate-y-0.5 active:translate-y-0 transition-all duration-200 cursor-pointer disabled:opacity-50 whitespace-nowrap flex-shrink-0"
+                  title="Simpan progres sementara sebagai Draft ke database"
+                >
+                  {savingDraft ? <RefreshCw className="w-3.5 h-3.5 animate-spin text-amber-800" /> : <Save className="w-3.5 h-3.5 text-amber-800" />}
+                  <span>{savingDraft ? 'Menyimpan Draft...' : 'Simpan Draft'}</span>
+                </button>
+              )}
 
               {onExportPdf && (
                 <button

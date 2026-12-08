@@ -26,6 +26,13 @@ export const validateInspectionFormStrict = (meta) => {
   const lastTgl = m.lastInspectionDate || m.lastInspection || m.last_inspection_date;
   const isLastInspectionValid = Boolean(lastTgl && String(lastTgl).trim().length >= 4);
 
+  // 1.2 Cek Lokasi & Status Rig (Wajib Diisi di Bagian Header)
+  const lokasiVal = m.lokasi || m.location || m.rigLocation;
+  const isLokasiValid = Boolean(lokasiVal && String(lokasiVal).trim().length > 0);
+
+  const statusRigVal = m.statusRig || m.status_rig;
+  const isStatusRigValid = Boolean(statusRigVal && String(statusRigVal).trim().length > 0);
+
   // 2. Cek Nama HFO
   const hfo = 
     m.hfoName ||
@@ -99,6 +106,29 @@ export const validateInspectionFormStrict = (meta) => {
       isValid: false,
       message: 'Tanggal Pemeriksaan Terakhir (Last Inspection Date) wajib diisi sebelum formulir dapat disubmit.',
       missing: { lastInspectionDate: true }
+    };
+  }
+
+  // Kasus Field Wajib Header (Lokasi & Status Rig) Kosong
+  if (!isLokasiValid && !isStatusRigValid) {
+    return {
+      isValid: false,
+      message: 'Mohon lengkapi field wajib (Lokasi dan Status Rig) pada bagian header sebelum mengirim formulir.',
+      missing: { lokasi: true, statusRig: true }
+    };
+  }
+  if (!isLokasiValid) {
+    return {
+      isValid: false,
+      message: 'Mohon lengkapi field wajib (Lokasi) pada bagian header sebelum mengirim formulir.',
+      missing: { lokasi: true }
+    };
+  }
+  if (!isStatusRigValid) {
+    return {
+      isValid: false,
+      message: 'Mohon lengkapi field wajib (Status Rig) pada bagian header sebelum mengirim formulir.',
+      missing: { statusRig: true }
     };
   }
 

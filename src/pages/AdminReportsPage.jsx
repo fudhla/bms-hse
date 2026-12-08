@@ -77,16 +77,22 @@ export default function AdminReportsPage() {
   const [selectedRig, setSelectedRig] = useState('all');
   const [selectedForm, setSelectedForm] = useState('all');
   const [selectedMonth, setSelectedMonth] = useState('all');
-  const [selectedYear, setSelectedYear] = useState('2026');
+  const [selectedYear, setSelectedYear] = useState('all');
   const [selectedStatus, setSelectedStatus] = useState('all');
   const [searchQuery, setSearchQuery] = useState('');
 
   // Fetch data dari backend
   const fetchInspections = async (silent = false) => {
-    if (!silent) setLoading(true);
-    if (!silent) setError(null);
+    if (!silent) {
+      setLoading(true);
+      setError(null);
+    }
     try {
-      const res = await fetch('/api/inspections');
+      const authToken = typeof window !== 'undefined' ? localStorage.getItem('bms_token') : null;
+      const res = await fetch('/api/inspections', {
+        cache: 'no-store',
+        headers: authToken ? { 'Authorization': `Bearer ${authToken}` } : {}
+      });
       const json = await res.json();
       if (json.success && Array.isArray(json.data)) {
         setInspections(json.data);
@@ -107,7 +113,7 @@ export default function AdminReportsPage() {
     // Sinkronisasi tahun periode dari backend
     async function syncYears() {
       try {
-        const res = await fetch('/api/available-years');
+        const res = await fetch('/api/available-years', { cache: 'no-store' });
         const json = await res.json();
         if (json.success && Array.isArray(json.data) && json.data.length > 0) {
           const valid = Array.from(new Set(json.data.map(Number))).sort((a, b) => a - b);
@@ -120,12 +126,23 @@ export default function AdminReportsPage() {
     }
     syncYears();
 
+    const handleRealtimeSync = () => {
+      fetchInspections(true);
+      syncYears();
+    };
+    window.addEventListener('bms:data-updated', handleRealtimeSync);
+    window.addEventListener('bms:auth-changed', handleRealtimeSync);
+
     // Polling data rekap inspeksi setiap 1 menit (60000 ms)
     const pollingInterval = setInterval(() => {
       fetchInspections(true);
     }, 60000);
 
-    return () => clearInterval(pollingInterval);
+    return () => {
+      clearInterval(pollingInterval);
+      window.removeEventListener('bms:data-updated', handleRealtimeSync);
+      window.removeEventListener('bms:auth-changed', handleRealtimeSync);
+    };
   }, []);
 
   // Filter Data di sisi client
@@ -697,12 +714,24 @@ export default function AdminReportsPage() {
                   </div>
                 </div>
 
-                {/* Sub Metadata Bar */}
-                <div className="border-t-2 border-slate-800 p-2 bg-slate-100 grid grid-cols-4 gap-2 font-bold text-[10px]">
-                  <div>Rig: <span className="font-normal text-blue-900">{selectedInspection.rig_no}</span></div>
-                  <div>Tanggal: <span className="font-normal">{formatDateDisplay(selectedInspection.tanggal)}</span></div>
-                  <div>Lokasi: <span className="font-normal">{selectedInspection.lokasi || 'Rig Site'}</span></div>
-                  <div>Status Rig: <span className="font-normal">{selectedInspection.status_rig || 'Operating'}</span></div>
+                {/* Sub Metadata Bar (5 Metadata Wajib 2x3 Grid Monokrom) */}
+                <div className="border-t-2 border-slate-900 grid grid-cols-3 text-[10px] text-slate-950 bg-white">
+                  <div className="px-2.5 py-1.5 border-b border-r border-slate-900 font-bold">
+                    Rig: <span className="font-semibold">{selectedInspection.rig_no || '-'}</span>
+                  </div>
+                  <div className="px-2.5 py-1.5 border-b border-r border-slate-900 font-bold">
+                    Tgl Pemeriksaan: <span className="font-semibold">{formatDateDisplay(selectedInspection.tanggal)}</span>
+                  </div>
+                  <div className="px-2.5 py-1.5 border-b border-slate-900 font-bold">
+                    Tgl Terakhir: <span className="font-semibold">{formatDateDisplay(selectedInspection.last_inspection_date || selectedInspection.form_data?.meta?.lastInspectionDate || selectedInspection.form_data?.last_inspection_date || '-')}</span>
+                  </div>
+                  <div className="px-2.5 py-1.5 border-r border-slate-900 font-bold">
+                    Lokasi: <span className="font-semibold">{selectedInspection.lokasi || selectedInspection.form_data?.meta?.lokasi || '-'}</span>
+                  </div>
+                  <div className="px-2.5 py-1.5 border-r border-slate-900 font-bold">
+                    Status Rig: <span className="font-semibold">{selectedInspection.status_rig || selectedInspection.form_data?.meta?.statusRig || '-'}</span>
+                  </div>
+                  <div className="px-2.5 py-1.5" />
                 </div>
               </div>
 
@@ -724,21 +753,26 @@ export default function AdminReportsPage() {
                 </h4>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                  {/* HFO */}
+                  {/* HFO / Derickman (Khusus Harness) */}
                   {(() => {
                     const fd = selectedInspection.form_data || {};
                     const sigs = selectedInspection.signatures || fd.signatures || (fd.meta && fd.meta.signatures) || {};
+                    const isHarness = (selectedInspection.form_type || selectedInspection.form_code || '').toLowerCase().includes('harness');
                     const hfo = sigs.hfo || sigs.wfo || {};
                     return (
                       <div className="rounded-xl border border-slate-300 dark:border-slate-700 p-3 bg-white dark:bg-slate-800/80 flex flex-col justify-between">
                         <div>
                           <div className="flex items-center justify-between mb-1">
-                            <span className="font-bold text-xs text-slate-900 dark:text-white">HFO (HES Field Officer)</span>
+                            <span className="font-bold text-xs text-slate-900 dark:text-white">
+                              {isHarness ? 'HES Field Officer / Derickman' : 'HFO (HES Field Officer)'}
+                            </span>
                             <span className={`text-[9px] font-bold px-1.5 py-0.5 rounded ${hfo.image ? 'bg-emerald-100 text-emerald-800' : 'bg-slate-100 text-slate-400'}`}>
                               {hfo.image ? '✓ Terverifikasi' : 'Menunggu TTD'}
                             </span>
                           </div>
-                          <p className="text-[10px] text-slate-400">Safety Officer / Pengawas HSE</p>
+                          <p className="text-[10px] text-slate-400">
+                            {isHarness ? 'HES Field Officer / Pekerja Ketinggian' : 'Safety Officer / Pengawas HSE'}
+                          </p>
                         </div>
 
                         <div className="my-2 h-20 border border-dashed border-slate-200 dark:border-slate-700 rounded-lg flex items-center justify-center bg-slate-50 dark:bg-slate-900/50">
@@ -750,21 +784,21 @@ export default function AdminReportsPage() {
                         </div>
 
                         <div className="pt-1 border-t border-slate-200 dark:border-slate-700 text-center font-bold text-xs">
-                          {hfo.name || selectedInspection.hfo_name || 'HES Officer'}
+                          {hfo.name || selectedInspection.hfo_name || (isHarness ? selectedInspection.derrickman_name : '') || 'HES Officer'}
                         </div>
                       </div>
                     );
                   })()}
 
-                  {/* Toolpusher / Derickman (Khusus Harness) */}
+                  {/* Toolpusher */}
                   {(() => {
                     const fd = selectedInspection.form_data || {};
                     const sigs = selectedInspection.signatures || fd.signatures || (fd.meta && fd.meta.signatures) || {};
                     const isHarness = (selectedInspection.form_type || selectedInspection.form_code || '').toLowerCase().includes('harness');
-                    const tp = isHarness ? (sigs.derickman || sigs.toolpush || {}) : (sigs.toolpush || {});
-                    const roleTitle = isHarness ? 'DERICKMAN' : 'TOOLPUSHER (Tool Pusher)';
-                    const roleSub = isHarness ? 'Pekerja Ketinggian / Derickman' : 'Pimpinan Rig / Supervisor';
-                    const nameText = tp.name || (isHarness ? (selectedInspection.derrickman_name || 'Derickman') : (selectedInspection.tool_pusher_name || 'Tool Pusher'));
+                    const tp = isHarness ? (sigs.toolpush || sigs.derickman || {}) : (sigs.toolpush || {});
+                    const roleTitle = 'TOOLPUSHER (Tool Pusher)';
+                    const roleSub = 'Pimpinan Rig / Supervisor';
+                    const nameText = tp.name || selectedInspection.tool_pusher_name || 'Tool Pusher';
 
                     return (
                       <div className="rounded-xl border border-slate-300 dark:border-slate-700 p-3 bg-white dark:bg-slate-800/80 flex flex-col justify-between">

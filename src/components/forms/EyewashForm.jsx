@@ -5,6 +5,7 @@ import { useInspectionForm } from '../../hooks/useInspectionForm';
 import { generateEyewashPDF, generateEyewashExcel } from '../../utils/exportUtils';
 import FormActionHeader from './FormActionHeader';
 import FormSubmitFooter from './FormSubmitFooter';
+import FormHeaderMetadata from './FormHeaderMetadata';
 import DigitalSignatureSection from './DigitalSignatureSection';
 import { isEyewashRowDamaged } from '../../utils/formValidationUtils';
 
@@ -49,6 +50,7 @@ function EyewashTabPanel({
   subType,
   label,
   docSubtitle,
+  docIndo = '',
   onBack,
   currentUser,
   overrideRigNo = null,
@@ -64,6 +66,8 @@ function EyewashTabPanel({
   const [meta, setMeta] = useState({
     period: new Date().toISOString().slice(0, 7),
     lastInspectionDate: '',
+    lokasi: '',
+    statusRig: '',
     rigNo: overrideRigNo || (isKaryawan && assignedRig ? assignedRig : ''),
     hesOfficerName: '',
     toolPusherName: '',
@@ -73,11 +77,9 @@ function EyewashTabPanel({
 
   // Sinkronisasi rigNo: URL override > assigned rig
   useEffect(() => {
-    if (overrideRigNo) {
-      setMeta(prev => ({ ...prev, rigNo: overrideRigNo }));
-    } else if (isKaryawan && assignedRig) {
-      setMeta(prev => ({ ...prev, rigNo: assignedRig }));
-    }
+    const targetRig = overrideRigNo || (isKaryawan && assignedRig ? assignedRig : '');
+    if (!targetRig) return;
+    setMeta(prev => (prev.rigNo === targetRig ? prev : { ...prev, rigNo: targetRig }));
   }, [overrideRigNo, isKaryawan, assignedRig]);
 
   const [showerData, setShowerData] = useState(() => INITIAL_SHOWER_ROWS.map(r => ({ ...r })));
@@ -95,10 +97,15 @@ function EyewashTabPanel({
     isAdmin,
     adminEditMode,
     submitting,
+    savingDraft,
+    isDirty,
     saveState,
+    headerErrors,
     message,
     validateBeforeSubmit,
     handleFinalSubmit,
+    handleBack,
+    saveDraftImmediately,
     handleAdminStartEdit,
     handleAdminCancelEdit,
     handleAdminSaveEdit,
@@ -113,6 +120,7 @@ function EyewashTabPanel({
     overrideRigNo,
     viewMonth,
     viewYear,
+    onBack,
     meta,
     setMeta,
     items: [...showerData, ...eyewashData],
@@ -167,13 +175,17 @@ function EyewashTabPanel({
 
     setMeta(prev => ({
       ...prev,
-      period: formData.period || initialData.tanggal?.slice(0, 7) || prev.period,
-      tanggal: initialData.tanggal || formData.tanggal || formData.inspectionDate || prev.tanggal,
+      period: formData.period || formData.meta?.period || initialData.period || initialData.tanggal?.slice(0, 7) || prev.period,
+      tanggal: initialData.tanggal || formData.tanggal || formData.meta?.tanggal || formData.inspectionDate || prev.tanggal,
+      inspectionDate: initialData.tanggal || formData.meta?.inspectionDate || formData.inspectionDate || prev.inspectionDate,
+      lastInspectionDate: initialData.last_inspection_date || formData.last_inspection_date || formData.meta?.lastInspectionDate || prev.lastInspectionDate || '',
+      lokasi: initialData.lokasi || formData.meta?.lokasi || formData.lokasi || prev.lokasi || '',
+      statusRig: initialData.status_rig || formData.meta?.statusRig || formData.status_rig || prev.statusRig || '',
       rigNo: initialData.rig_no || formData.rigNo || formData.rig_no || prev.rigNo,
-      hesOfficerName: formData.hesOfficerName || formData.hfo_name || formData.inspectedBy || prev.hesOfficerName,
-      toolPusherName: formData.toolPusherName || formData.tool_pusher_name || formData.acknowledgedBy || prev.toolPusherName,
-      userName: formData.userName || prev.userName,
-      signatures: initialData.signatures || formData.signatures || prev.signatures || {}
+      hesOfficerName: formData.hesOfficerName || formData.meta?.hesOfficerName || formData.meta?.hfoName || formData.hfo_name || formData.inspectedBy || prev.hesOfficerName,
+      toolPusherName: formData.toolPusherName || formData.meta?.toolPusherName || formData.tool_pusher_name || formData.acknowledgedBy || prev.toolPusherName,
+      userName: formData.userName || formData.meta?.userName || prev.userName,
+      signatures: initialData.signatures || formData.meta?.signatures || formData.signatures || prev.signatures || {}
     }));
   }, [initialData]);
 
@@ -226,11 +238,11 @@ function EyewashTabPanel({
   };
 
   return (
-    <div className="form-sheet bg-white border border-slate-300 shadow-md rounded-2xl p-4 sm:p-6 max-w-[1600px] mx-auto text-xs font-sans">
+    <div className="form-sheet bg-white border border-slate-300 shadow-md rounded-2xl p-3 sm:p-4 w-full max-w-none text-xs font-sans">
       {/* Header Bar Kontrol & Auto-Save / Export */}
       <FormActionHeader
         title="Eye Wash & Shower Inspection"
-        onBack={onBack}
+        onBack={handleBack}
         docNo="BMSD/44/FO/HSE/12/25"
         status={status}
         saveState={saveState}
@@ -245,6 +257,8 @@ function EyewashTabPanel({
         onCancelAdminEdit={handleAdminCancelEdit}
         onSaveAdminEdit={handleAdminSaveEdit}
         submitting={submitting}
+        isDirty={isDirty}
+        savingDraft={savingDraft}
       />
 
       {/* Alert Status */}
@@ -300,26 +314,38 @@ function EyewashTabPanel({
             </div>
           </div>
 
-          {/* Metadata Bar (Period, Inspected by, Rig No) */}
-          <div className="border-t border-slate-300 p-3.5 bg-slate-50/70 space-y-2.5 text-xs font-bold">
-            <div className="flex items-center space-x-2 max-w-md">
-              <label className="w-40 text-[11px] text-slate-700">Period</label>
-              <span className="text-slate-400">:</span>
+          {/* Metadata Bar (2 Kolom Simetris Sesuai Standar K3) */}
+          <FormHeaderMetadata
+            meta={meta}
+            onMetaChange={handleMetaChange}
+            isLocked={isLocked}
+            errors={headerErrors}
+            className="border-t border-slate-300"
+          >
+            {/* Baris 1: Period */}
+            <div className="flex items-center space-x-2">
+              <label className="w-[140px] sm:w-[160px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
+                Period
+              </label>
+              <span className="font-normal text-slate-700 flex-shrink-0">:</span>
               <input
                 type="text"
                 name="period"
                 value={meta.period}
                 onChange={handleMetaChange}
+                readOnly={isLocked}
                 placeholder="Bulan / Tahun (misal: September 2026)"
-                className="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1 text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="flex-1 bg-transparent border-b border-slate-800 rounded-none px-1 py-0.5 text-xs font-semibold text-slate-900 focus:outline-none focus:border-blue-600 transition-colors"
                 required
               />
             </div>
-            <div className="flex items-center space-x-2 max-w-md">
-              <label className="w-40 text-[11px] text-slate-700 leading-tight">
+
+            {/* Baris 2: Last Inspection Date */}
+            <div className="flex items-center space-x-2">
+              <label className="w-[140px] sm:w-[160px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0 leading-tight">
                 Last Inspection Date / Tgl Terakhir <span className="text-rose-500 font-bold">*</span>
               </label>
-              <span className="text-slate-400">:</span>
+              <span className="font-normal text-slate-700 flex-shrink-0">:</span>
               <input
                 type="date"
                 name="lastInspectionDate"
@@ -327,40 +353,31 @@ function EyewashTabPanel({
                 value={meta.lastInspectionDate || ''}
                 onChange={handleMetaChange}
                 readOnly={isLocked}
-                className="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1 text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
+                className="flex-1 bg-transparent border-b border-slate-800 rounded-none px-1 py-0.5 text-xs font-semibold text-slate-900 focus:outline-none focus:border-blue-600 transition-colors"
                 required
               />
             </div>
-            <div className="flex items-center space-x-2 max-w-md">
-              <label className="w-40 text-[11px] text-slate-700">Inspected by / Diperiksa oleh</label>
-              <span className="text-slate-400">:</span>
-              <input
-                type="text"
-                name="hesOfficerName"
-                value={meta.hesOfficerName}
-                onChange={handleMetaChange}
-                placeholder="Nama HES Field Officer"
-                className="w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1 text-slate-900 focus:outline-none focus:ring-2 focus:ring-blue-500"
-                required
-              />
-            </div>
-            <div className="flex items-center space-x-2 max-w-md">
-              <label className="w-40 text-[11px] text-slate-700">Rig No.</label>
-              <span className="text-slate-400">:</span>
+
+            {/* Baris 3: Rig No */}
+            <div className="flex items-center space-x-2">
+              <label className="w-[140px] sm:w-[160px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
+                Rig No.
+              </label>
+              <span className="font-normal text-slate-700 flex-shrink-0">:</span>
               <input
                 type="text"
                 name="rigNo"
                 value={meta.rigNo}
                 onChange={handleMetaChange}
-                readOnly={isKaryawan}
+                readOnly={isLocked || isKaryawan}
                 placeholder="Nomor Rig"
-                className={`w-full bg-white border border-slate-300 rounded-lg px-2.5 py-1 font-bold text-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-500 ${
-                  isKaryawan ? 'bg-slate-100 cursor-not-allowed opacity-90' : ''
+                className={`flex-1 bg-transparent border-b border-slate-800 rounded-none px-1 py-0.5 text-xs font-bold text-slate-900 focus:outline-none focus:border-blue-600 transition-colors ${
+                  isKaryawan ? 'cursor-not-allowed opacity-90' : ''
                 }`}
                 required
               />
             </div>
-          </div>
+          </FormHeaderMetadata>
         </div>
 
         {/* KETERANGAN SIMBOL / PETUNJUK STANDAR */}
@@ -392,25 +409,38 @@ function EyewashTabPanel({
           </div>
 
           <div className="overflow-x-auto border border-slate-300 rounded-xl shadow-xs bg-white pointer-events-auto table-scrollbar">
-            <table className="w-full border-collapse text-[10px] text-slate-900 min-w-[1000px]">
+            <table className="w-full table-fixed border-collapse text-[10px] text-slate-900">
+              <colgroup>
+                <col className="w-[28px]" />
+                <col className="w-[62px]" />
+                <col className="w-[10.5%]" />
+                <col className="w-[13.5%]" />
+                <col className="w-[7.5%]" />
+                <col className="w-[7.5%]" />
+                <col className="w-[7.5%]" />
+                <col className="w-[7.5%]" />
+                <col className="w-[7.5%]" />
+                <col className="w-[7.5%]" />
+                <col />
+              </colgroup>
               <thead>
-                <tr className="bg-slate-100 font-bold text-center border-b border-slate-300 text-slate-800">
-                  <th rowSpan={2} className="border-r border-slate-300 p-1 w-8">No</th>
-                  <th rowSpan={2} className="border-r border-slate-300 p-1 w-16">Week / Minggu</th>
-                  <th rowSpan={2} className="border-r border-slate-300 p-1 w-28">Date / Tanggal</th>
-                  <th rowSpan={2} className="border-r border-slate-300 p-2 w-40">Posisi/Area Penempatan</th>
+                <tr className="bg-slate-100 font-bold text-center border-b border-slate-300 text-slate-800 text-[10px] xl:text-[11px]">
+                  <th rowSpan={2} className="border-r border-slate-300 p-1 whitespace-normal break-words leading-tight">No</th>
+                  <th rowSpan={2} className="border-r border-slate-300 p-1 whitespace-normal break-normal leading-tight">Week /<br />Minggu</th>
+                  <th rowSpan={2} className="border-r border-slate-300 p-1 whitespace-normal break-words leading-tight">Date / Tanggal</th>
+                  <th rowSpan={2} className="border-r border-slate-300 p-1.5 whitespace-normal break-words leading-tight">Posisi/Area Penempatan</th>
                   <th colSpan={6} className="border-r border-slate-300 p-1 bg-slate-200 font-black">
                     Condition / Keadaan
                   </th>
-                  <th rowSpan={2} className="p-2 w-48">Remarks / Keterangan</th>
+                  <th rowSpan={2} className="p-1.5 whitespace-normal break-words leading-tight">Remarks / Keterangan</th>
                 </tr>
-                <tr className="bg-slate-50 font-bold text-center border-b border-slate-300 text-slate-700">
-                  <th className="border-r border-slate-300 p-1 min-w-[100px]">Water Tank / Tangki Air</th>
-                  <th className="border-r border-slate-300 p-1 min-w-[100px]">Water Suply / Persediaan Air</th>
-                  <th className="border-r border-slate-300 p-1 min-w-[100px]">Water line & valve / Keran & saluran air</th>
-                  <th className="border-r border-slate-300 p-1 min-w-[100px]">Shower / Pancuran</th>
-                  <th className="border-r border-slate-300 p-1 min-w-[100px]">Cleanness of water & tank / Kebersihan Air & Tangki</th>
-                  <th className="border-r border-slate-300 p-1 min-w-[100px]">Elect Motor Pump / Pompa Air Listrik</th>
+                <tr className="bg-slate-50 font-bold text-center border-b border-slate-300 text-slate-700 text-[9px] xl:text-[10px]">
+                  <th className="border-r border-slate-300 p-1 whitespace-normal break-words leading-tight">Water Tank / Tangki Air</th>
+                  <th className="border-r border-slate-300 p-1 whitespace-normal break-words leading-tight">Water Suply / Persediaan Air</th>
+                  <th className="border-r border-slate-300 p-1 whitespace-normal break-words leading-tight">Water line &amp; valve / Keran &amp; saluran air</th>
+                  <th className="border-r border-slate-300 p-1 whitespace-normal break-words leading-tight">Shower / Pancuran</th>
+                  <th className="border-r border-slate-300 p-1 whitespace-normal break-words leading-tight">Cleanness of water &amp; tank / Kebersihan Air &amp; Tangki</th>
+                  <th className="border-r border-slate-300 p-1 whitespace-normal break-words leading-tight">Elect Motor Pump / Pompa Air Listrik</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 font-medium">
@@ -424,7 +454,7 @@ function EyewashTabPanel({
                         value={row.date}
                         onChange={(e) => handleShowerChange(idx, 'date', e.target.value)}
                         readOnly={isLocked}
-                        className="w-full bg-transparent border-b border-dashed border-slate-300 focus:outline-none focus:border-blue-500 text-slate-800"
+                        className="w-full min-w-0 bg-transparent border-b border-dashed border-slate-300 focus:outline-none focus:border-blue-500 text-slate-800 text-[10px] px-0.5 py-0.5"
                       />
                     </td>
                     <td className="border-r border-slate-200 p-1">
@@ -434,7 +464,7 @@ function EyewashTabPanel({
                         onChange={(e) => handleShowerChange(idx, 'penempatan', e.target.value)}
                         placeholder="Posisi / Area"
                         readOnly={isLocked}
-                        className="w-full bg-transparent border-b border-dashed border-slate-300 focus:outline-none focus:border-blue-500 text-slate-800 px-1"
+                        className="w-full min-w-0 bg-transparent border-b border-dashed border-slate-300 focus:outline-none focus:border-blue-500 text-slate-800 text-[11px] px-1 py-0.5"
                       />
                     </td>
 
@@ -569,25 +599,38 @@ function EyewashTabPanel({
           </div>
 
           <div className="overflow-x-auto border border-slate-300 rounded-xl shadow-xs bg-white pointer-events-auto table-scrollbar">
-            <table className="w-full border-collapse text-[10px] text-slate-900 min-w-[1000px]">
+            <table className="w-full table-fixed border-collapse text-[10px] text-slate-900">
+              <colgroup>
+                <col className="w-[28px]" />
+                <col className="w-[62px]" />
+                <col className="w-[10.5%]" />
+                <col className="w-[13.5%]" />
+                <col className="w-[7.5%]" />
+                <col className="w-[7.5%]" />
+                <col className="w-[7.5%]" />
+                <col className="w-[7.5%]" />
+                <col className="w-[7.5%]" />
+                <col className="w-[7.5%]" />
+                <col />
+              </colgroup>
               <thead>
-                <tr className="bg-slate-100 font-bold text-center border-b border-slate-300 text-slate-800">
-                  <th rowSpan={2} className="border-r border-slate-300 p-1 w-8">No</th>
-                  <th rowSpan={2} className="border-r border-slate-300 p-1 w-16">Week / Minggu</th>
-                  <th rowSpan={2} className="border-r border-slate-300 p-1 w-28">Date / Tanggal</th>
-                  <th rowSpan={2} className="border-r border-slate-300 p-2 w-40">Posisi / Area Penempatan</th>
+                <tr className="bg-slate-100 font-bold text-center border-b border-slate-300 text-slate-800 text-[10px] xl:text-[11px]">
+                  <th rowSpan={2} className="border-r border-slate-300 p-1 whitespace-normal break-words leading-tight">No</th>
+                  <th rowSpan={2} className="border-r border-slate-300 p-1 whitespace-normal break-normal leading-tight">Week /<br />Minggu</th>
+                  <th rowSpan={2} className="border-r border-slate-300 p-1 whitespace-normal break-words leading-tight">Date / Tanggal</th>
+                  <th rowSpan={2} className="border-r border-slate-300 p-1.5 whitespace-normal break-words leading-tight">Posisi / Area Penempatan</th>
                   <th colSpan={6} className="border-r border-slate-300 p-1 bg-slate-200 font-black">
                     Condition / Keadaan
                   </th>
-                  <th rowSpan={2} className="p-2 w-48">Remarks / Keterangan</th>
+                  <th rowSpan={2} className="p-1.5 whitespace-normal break-words leading-tight">Remarks / Keterangan</th>
                 </tr>
-                <tr className="bg-slate-50 font-bold text-center border-b border-slate-300 text-slate-700">
-                  <th className="border-r border-slate-300 p-1 min-w-[100px]">Water Tank / Tangki Air</th>
-                  <th className="border-r border-slate-300 p-1 min-w-[100px]">Shower / Pancuran</th>
-                  <th className="border-r border-slate-300 p-1 min-w-[100px]">Adhesive / Perekat</th>
-                  <th className="border-r border-slate-300 p-1 min-w-[100px]">Water Suply / Isi Air</th>
-                  <th className="border-r border-slate-300 p-1 min-w-[100px]">Closed / Tutup</th>
-                  <th className="border-r border-slate-300 p-1 min-w-[100px]">Cover / Pelindung</th>
+                <tr className="bg-slate-50 font-bold text-center border-b border-slate-300 text-slate-700 text-[9px] xl:text-[10px]">
+                  <th className="border-r border-slate-300 p-1 whitespace-normal break-words leading-tight">Water Tank / Tangki Air</th>
+                  <th className="border-r border-slate-300 p-1 whitespace-normal break-words leading-tight">Shower / Pancuran</th>
+                  <th className="border-r border-slate-300 p-1 whitespace-normal break-words leading-tight">Adhesive / Perekat</th>
+                  <th className="border-r border-slate-300 p-1 whitespace-normal break-words leading-tight">Water Suply / Isi Air</th>
+                  <th className="border-r border-slate-300 p-1 whitespace-normal break-words leading-tight">Closed / Tutup</th>
+                  <th className="border-r border-slate-300 p-1 whitespace-normal break-words leading-tight">Cover / Pelindung</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-200 font-medium">
@@ -611,7 +654,7 @@ function EyewashTabPanel({
                           value={row.date}
                           onChange={(e) => handleEyewashChange(idx, 'date', e.target.value)}
                           readOnly={isLocked}
-                          className="w-full bg-transparent border-b border-dashed border-slate-300 focus:outline-none focus:border-blue-500 text-slate-800"
+                          className="w-full min-w-0 bg-transparent border-b border-dashed border-slate-300 focus:outline-none focus:border-blue-500 text-slate-800 text-[10px] px-0.5 py-0.5"
                         />
                       </td>
 
@@ -621,7 +664,7 @@ function EyewashTabPanel({
                           value={row.penempatan}
                           onChange={(e) => handleEyewashChange(idx, 'penempatan', e.target.value)}
                           readOnly={isLocked}
-                          className="w-full bg-transparent border-b border-dashed border-slate-300 focus:outline-none focus:border-blue-500 text-slate-800 px-1"
+                          className="w-full min-w-0 bg-transparent border-b border-dashed border-slate-300 focus:outline-none focus:border-blue-500 text-slate-800 text-[11px] px-1 py-0.5"
                         />
                       </td>
 
@@ -763,11 +806,14 @@ function EyewashTabPanel({
 
         {/* Action Buttons & Status Footer */}
         <FormSubmitFooter
-          onBack={onBack}
+          onBack={handleBack}
           onSubmitFinal={handleFinalSubmit}
+          onSaveDraft={saveDraftImmediately}
           onValidate={validateBeforeSubmit}
           meta={meta}
           submitting={submitting}
+          savingDraft={savingDraft}
+          isDirty={isDirty}
           isLocked={isLocked}
           isAdmin={isAdmin}
           adminEditMode={adminEditMode}
@@ -778,6 +824,7 @@ function EyewashTabPanel({
           onExportExcel={handleExportEyewashExcel}
           saveState={saveState}
           recordId={recordId}
+          errorMessage={message?.type === 'error' ? message.text : ''}
         />
       </form>
     </div>

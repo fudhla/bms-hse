@@ -20,6 +20,7 @@ import { usePeriod } from '../context/PeriodContext';
 import CustomMonthPicker from './CustomMonthPicker';
 import { MONTH_NAMES, API_BASE_URL } from '../constants/periodConstants';
 import { isLegacyForm, LEGACY_FORM_CODES } from '../constants/legacyForms';
+import { readLocalDraft } from '../utils/draftStorage';
 
 export default function DashboardOverview({ onSelectForm }) {
   const { user, token } = useAuth();
@@ -35,6 +36,7 @@ export default function DashboardOverview({ onSelectForm }) {
   const [overviewData, setOverviewData] = useState(null);
   const [rigData, setRigData] = useState(null);
   const [error, setError] = useState('');
+  const [, setLocalSyncTick] = useState(0);
 
   const isAdmin = user?.role === 'admin';
   const userRigName = user?.rig_name || user?.rig_no || user?.rig || (user?.username?.toUpperCase?.()?.includes('BMS') ? user.username.toUpperCase() : 'BMS 01');
@@ -45,8 +47,13 @@ export default function DashboardOverview({ onSelectForm }) {
   ];
 
   const fetchOverview = async (silent = false) => {
-    if (!silent) setLoading(true);
-    setError('');
+    if (!silent) {
+      setLoading(true);
+      setError('');
+      // Reset state agar tidak menampilkan data role/periode sebelumnya saat transisi
+      setOverviewData(null);
+      setRigData(null);
+    }
 
     try {
       const headers = authToken ? { 'Authorization': `Bearer ${authToken}` } : {};
@@ -55,13 +62,19 @@ export default function DashboardOverview({ onSelectForm }) {
 
       if (isAdmin) {
         // Fetch Matriks Semua Rig untuk Admin
-        const res = await fetch(`${API_BASE_URL}/api/inspections/overview?${queryParams}`, { headers });
+        const res = await fetch(`${API_BASE_URL}/api/inspections/overview?${queryParams}`, {
+          cache: 'no-store',
+          headers
+        });
         const data = await res.json();
         if (!res.ok || !data.success) throw new Error(data.message || 'Gagal memuat data matriks inspeksi.');
         setOverviewData(data);
       } else {
         // Fetch Status Rig Karyawan Spesifik
-        const res = await fetch(`${API_BASE_URL}/api/inspections/overview/${encodeURIComponent(userRigName)}?${queryParams}`, { headers });
+        const res = await fetch(`${API_BASE_URL}/api/inspections/overview/${encodeURIComponent(userRigName)}?${queryParams}`, {
+          cache: 'no-store',
+          headers
+        });
         const data = await res.json();
         if (!res.ok || !data.success) throw new Error(data.message || 'Gagal memuat data inspeksi Rig.');
         setRigData(data.rig_overview || null);
@@ -80,14 +93,27 @@ export default function DashboardOverview({ onSelectForm }) {
     // Panggilan API pertama kali saat halaman dibuka
     fetchOverview();
 
+    const handleRealtimeSync = () => {
+      setLocalSyncTick(t => t + 1);
+      fetchOverview(true);
+    };
+    window.addEventListener('bms:data-updated', handleRealtimeSync);
+    window.addEventListener('bms:auth-changed', handleRealtimeSync);
+    window.addEventListener('storage', handleRealtimeSync);
+
     // Polling data baru setiap 1 menit (60000 ms)
     const pollingInterval = setInterval(() => {
       fetchOverview(true);
     }, 60000);
 
     // Cleanup wajib agar tidak dobel request saat pindah halaman
-    return () => clearInterval(pollingInterval);
-  }, [selectedMonth, selectedYear, isAdmin, userRigName]);
+    return () => {
+      clearInterval(pollingInterval);
+      window.removeEventListener('bms:data-updated', handleRealtimeSync);
+      window.removeEventListener('bms:auth-changed', handleRealtimeSync);
+      window.removeEventListener('storage', handleRealtimeSync);
+    };
+  }, [selectedMonth, selectedYear, isAdmin, userRigName, authToken]);
 
   // Filter Rigs untuk Admin
   const filteredRigs = (overviewData?.rigs || []).filter((r) => {
@@ -98,48 +124,107 @@ export default function DashboardOverview({ onSelectForm }) {
     return matchesSearch;
   });
 
+  // Summary Admin aman (hitung rig yang benar-benar punya draft aktif, bukan hanya submitted parsial)
+  const adminSummary = overviewData?.summary || {};
+  const draftRigsCount = adminSummary.draft_rigs
+    ?? (overviewData?.rigs || []).filter(r => !r?.is_complete && ((r?.draft_count ?? 0) > 0)).length;
+
+  // Helper untuk memeriksa draft localStorage yang ter-scope ketat per rig, tahun, dan bulan (hanya v2 hasDraft/isDirty)
+  const checkLocalDraft = (formKey, formCode = null) => {
+    if (typeof window === 'undefined' || !formKey) return false;
+    return Boolean(readLocalDraft(formKey, userRigName, selectedYear, selectedMonth, formCode));
+  };
+
   // Metrik aman Rig Karyawan: total forms dinamis dari API master form aktif
   const activeDefs = overviewData?.form_definitions || [];
-  const submittedCount = rigData?.submitted_count ?? rigData?.filled_count ?? 0;
-  const draftCount = rigData?.draft_count ?? 0;
-  const totalForms = rigData?.total_forms ?? (activeDefs.length || 0);
-  const notStartedCount = rigData?.not_started_count ?? Math.max(0, totalForms - submittedCount - draftCount);
-  const percentage = rigData?.percentage ?? (totalForms > 0 ? Math.round((submittedCount / totalForms) * 100) : 0);
-
-  // Summary Admin aman
-  const adminSummary = overviewData?.summary || {};
 
   // Daftar formulir 100% dinamis dari API backend (hanya form berstatus Aktif)
+  // Pisahkan secara TEGAS 3 status: SUBMITTED, DRAFT, dan BELUM DIISI (not_started)
   const safeFormsList = (rigData?.forms && Array.isArray(rigData.forms) && rigData.forms.length > 0)
-    ? rigData.forms.map(form => ({
-        ...form,
-        form_id: form?.form_id || form?.id,
-        form_code: form?.form_code || form?.doc_no || form?.docNo,
-        is_dynamic: Boolean(form?.is_dynamic),
-        title: form?.title || 'Formulir HSE',
-        doc_no: form?.doc_no || form?.docNo || form?.form_code || '-',
-        status: form?.status || (form?.is_filled ? 'submitted' : (form?.is_draft ? 'draft' : 'not_started')),
-        status_laporan: form?.status_laporan || (form?.status === 'submitted' ? 'Submitted' : 'Draft'),
-        catatan_admin: form?.catatan_admin || '',
-        last_submitted: form?.last_submitted || null,
-        hfo_name: form?.hfo_name || null
-      }))
-    : activeDefs.map(def => ({
-        ...def,
-        form_id: def?.id || def?.form_id,
-        form_code: def?.form_code || def?.docNo || def?.doc_no,
-        title: def?.title || 'Formulir HSE',
-        doc_no: def?.docNo || def?.doc_no || '-',
-        is_dynamic: Boolean(def?.is_dynamic),
-        status: 'not_started',
-        status_laporan: 'Draft',
-        catatan_admin: '',
-        is_filled: false,
-        is_draft: false,
-        last_submitted: null,
-        submission_id: null,
-        hfo_name: null
-      }));
+    ? rigData.forms.map(form => {
+        const formId = form?.form_id || form?.id;
+        const formCode = form?.form_code || form?.doc_no || form?.docNo;
+        const isDynamic = Boolean(form?.is_dynamic);
+        const title = form?.title || 'Formulir HSE';
+        const docNo = form?.doc_no || form?.docNo || form?.form_code || '-';
+
+        // 1. SUBMITTED: Hanya jika terdapat record di database berstatus submitted / approved / completed
+        const hasDbSubmitted = Boolean(
+          form?.submission_id && (
+            form.status === 'submitted' ||
+            form.status_laporan === 'Submitted' ||
+            form.status_laporan === 'Approved' ||
+            form.is_filled
+          )
+        );
+
+        // 2. DRAFT: Dari database MySQL ATAU backup lokal scoped yang benar-benar dirty/disimpan oleh user
+        const hasDbDraft = Boolean(
+          form?.submission_id && (
+            form.status === 'draft' ||
+            form.status_laporan === 'Draft' ||
+            form.is_draft
+          )
+        );
+        const hasLocalDraft = checkLocalDraft(formId, formCode);
+
+        let finalStatus = 'not_started';
+        let finalStatusLaporan = null;
+        if (hasDbSubmitted) {
+          finalStatus = 'submitted';
+          finalStatusLaporan = 'Submitted';
+        } else if (hasDbDraft || hasLocalDraft) {
+          finalStatus = 'draft';
+          finalStatusLaporan = 'Draft';
+        }
+
+        return {
+          ...form,
+          form_id: formId,
+          form_code: formCode,
+          is_dynamic: isDynamic,
+          title,
+          doc_no: docNo,
+          finalStatus,
+          status: finalStatus,
+          status_laporan: finalStatusLaporan,
+          catatan_admin: form?.catatan_admin || '',
+          last_submitted: form?.last_submitted || null,
+          hfo_name: form?.hfo_name || null
+        };
+      })
+    : activeDefs.map(def => {
+        const formId = def?.id || def?.form_id;
+        const formCode = def?.form_code || def?.docNo || def?.doc_no;
+        const hasLocalDraft = checkLocalDraft(formId, formCode);
+        const finalStatus = hasLocalDraft ? 'draft' : 'not_started';
+        const finalStatusLaporan = hasLocalDraft ? 'Draft' : null;
+
+        return {
+          ...def,
+          form_id: formId,
+          form_code: formCode,
+          title: def?.title || 'Formulir HSE',
+          doc_no: def?.docNo || def?.doc_no || '-',
+          is_dynamic: Boolean(def?.is_dynamic),
+          finalStatus,
+          status: finalStatus,
+          status_laporan: finalStatusLaporan,
+          catatan_admin: '',
+          is_filled: false,
+          is_draft: finalStatus === 'draft',
+          last_submitted: null,
+          submission_id: null,
+          hfo_name: null
+        };
+      });
+
+  // Metrik kepatuhan disinkronkan 100% dari safeFormsList agar banner atas dan kartu di bawah selalu selaras
+  const submittedCount = safeFormsList.filter(f => f.finalStatus === 'submitted').length;
+  const draftCount = safeFormsList.filter(f => f.finalStatus === 'draft').length;
+  const notStartedCount = safeFormsList.filter(f => f.finalStatus === 'not_started').length;
+  const totalForms = safeFormsList.length || rigData?.total_forms || 9;
+  const percentage = totalForms > 0 ? Math.round((submittedCount / totalForms) * 100) : 0;
 
   // Kondisi Kosong (Empty State): belum ada formulir terkirim maupun draft pada periode terpilih
   const isRigDataEmpty = (submittedCount === 0 && draftCount === 0);
@@ -327,10 +412,10 @@ export default function DashboardOverview({ onSelectForm }) {
 
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4">
               {safeFormsList.map((form) => {
-                // 3-color status: use form.status if available, fallback to is_filled
-                const status = form?.status || (form?.is_filled ? 'submitted' : (form?.is_draft ? 'draft' : 'not_started'));
-                const isSubmitted = status === 'submitted' || form?.status_laporan === 'Submitted' || form?.status_laporan === 'Approved';
-                const isDraft = !isSubmitted && (status === 'draft' || form?.status_laporan === 'Draft');
+                // Pisahkan status secara tegas: SUBMITTED (Hijau), DRAFT (Kuning), BELUM DIISI (Merah)
+                const isSubmitted = form?.finalStatus === 'submitted';
+                const isDraft = form?.finalStatus === 'draft';
+                const isBelumDiisi = !isSubmitted && !isDraft;
 
                 // Warna Border Kartu menyesuaikan Status Form
                 const cardBorderClass = isSubmitted
@@ -400,7 +485,7 @@ export default function DashboardOverview({ onSelectForm }) {
                         ) : (
                           <p className="text-red-600/90 dark:text-red-400 text-xs flex items-center space-x-1.5 font-medium">
                             <XCircle className="w-3.5 h-3.5 text-red-500 dark:text-red-400" />
-                            <span>Belum ada data inspeksi tersimpan</span>
+                            <span>Belum diisi untuk periode ini</span>
                           </p>
                         )}
                       </div>
@@ -509,7 +594,7 @@ export default function DashboardOverview({ onSelectForm }) {
                     Ada Draft (Sedang Isi)
                   </p>
                   <h3 className="text-3xl font-black text-amber-600 dark:text-amber-400 mt-1">
-                    {adminSummary.in_progress_rigs ?? 0}
+                    {draftRigsCount}
                   </h3>
                 </div>
                 <div className="p-2.5 rounded-xl bg-amber-50 text-amber-600 dark:bg-amber-950 dark:text-amber-400">
@@ -614,7 +699,7 @@ export default function DashboardOverview({ onSelectForm }) {
                     : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 hover:bg-slate-200'
                 }`}
               >
-                Ada Draft ({adminSummary.in_progress_rigs ?? 0})
+                Ada Draft ({draftRigsCount})
               </button>
               <button
                 type="button"
@@ -683,7 +768,7 @@ export default function DashboardOverview({ onSelectForm }) {
                   <div className="space-y-1.5 mt-3 pt-2 border-t border-slate-100 dark:border-slate-800">
                     {(rig?.forms || []).map((form) => {
                       const fStatus = form?.status || (form?.is_filled ? 'submitted' : (form?.is_draft ? 'draft' : 'not_started'));
-                      const statusLaporan = form?.status_laporan || (fStatus === 'submitted' ? 'Submitted' : 'Draft');
+                      const statusLaporan = form?.status_laporan || (fStatus === 'submitted' ? 'Submitted' : (fStatus === 'draft' ? 'Draft' : null));
                       const rowClass = (statusLaporan === 'Approved' || statusLaporan === 'Submitted' || fStatus === 'submitted')
                         ? 'bg-emerald-50/60 dark:bg-emerald-950/30 hover:bg-emerald-100/60 text-emerald-900 dark:text-emerald-200 border border-emerald-200/60 dark:border-emerald-800/50'
                         : fStatus === 'draft'

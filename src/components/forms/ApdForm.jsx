@@ -5,6 +5,7 @@ import { useInspectionForm } from '../../hooks/useInspectionForm';
 import { generateApdPDF, generateApdExcel } from '../../utils/exportUtils';
 import FormActionHeader from './FormActionHeader';
 import FormSubmitFooter from './FormSubmitFooter';
+import FormHeaderMetadata from './FormHeaderMetadata';
 import DigitalSignatureSection from './DigitalSignatureSection';
 import { isApdRowDamaged } from '../../utils/formValidationUtils';
 
@@ -51,11 +52,9 @@ export default function ApdForm({ onBack, currentUser, overrideRigNo = null, vie
 
   // Sinkronisasi rigNo: URL override > assigned rig
   useEffect(() => {
-    if (overrideRigNo) {
-      setMeta(prev => ({ ...prev, rigNo: overrideRigNo }));
-    } else if (isKaryawan && assignedRig) {
-      setMeta(prev => ({ ...prev, rigNo: assignedRig }));
-    }
+    const targetRig = overrideRigNo || (isKaryawan && assignedRig ? assignedRig : '');
+    if (!targetRig) return;
+    setMeta(prev => (prev.rigNo === targetRig ? prev : { ...prev, rigNo: targetRig }));
   }, [overrideRigNo, isKaryawan, assignedRig]);
 
   // Default 25 Baris Karyawan
@@ -78,10 +77,15 @@ export default function ApdForm({ onBack, currentUser, overrideRigNo = null, vie
     isAdmin,
     adminEditMode,
     submitting,
+    savingDraft,
+    isDirty,
     saveState,
+    headerErrors,
     message,
     validateBeforeSubmit,
     handleFinalSubmit,
+    handleBack,
+    saveDraftImmediately,
     handleAdminStartEdit,
     handleAdminCancelEdit,
     handleAdminSaveEdit,
@@ -95,6 +99,7 @@ export default function ApdForm({ onBack, currentUser, overrideRigNo = null, vie
     overrideRigNo,
     viewMonth,
     viewYear,
+    onBack,
     meta,
     setMeta,
     items: rows,
@@ -174,6 +179,7 @@ export default function ApdForm({ onBack, currentUser, overrideRigNo = null, vie
         form_code: 'BMSD / 22/ FO/HSE/01/26',
         rig_no: meta.rigNo,
         tanggal: meta.tanggal,
+        last_inspection_date: meta.lastInspectionDate || meta.lastInspection || '',
         lokasi: meta.lokasi,
         status_rig: meta.statusRig,
         rekomendasi: meta.rekomendasi,
@@ -198,6 +204,7 @@ export default function ApdForm({ onBack, currentUser, overrideRigNo = null, vie
         form_code: 'BMSD / 22/ FO/HSE/01/26',
         rig_no: meta.rigNo,
         tanggal: meta.tanggal,
+        last_inspection_date: meta.lastInspectionDate || meta.lastInspection || '',
         lokasi: meta.lokasi,
         status_rig: meta.statusRig,
         rekomendasi: meta.rekomendasi,
@@ -219,11 +226,11 @@ export default function ApdForm({ onBack, currentUser, overrideRigNo = null, vie
   };
 
   return (
-    <div className="form-sheet rounded-xl border border-slate-300 shadow-md p-4 sm:p-6 max-w-[1600px] mx-auto text-xs font-sans">
+    <div className="form-sheet rounded-xl border border-slate-300 shadow-md p-3 sm:p-4 w-full max-w-none text-xs font-sans">
       {/* Header Bar Kontrol & Auto-Save / Export */}
       <FormActionHeader
         title="PPE / APD Inspection"
-        onBack={onBack}
+        onBack={handleBack}
         docNo="BMSD / 22/ FO/HSE/01/26"
         status={status}
         saveState={saveState}
@@ -238,6 +245,8 @@ export default function ApdForm({ onBack, currentUser, overrideRigNo = null, vie
         onCancelAdminEdit={handleAdminCancelEdit}
         onSaveAdminEdit={handleAdminSaveEdit}
         submitting={submitting}
+        isDirty={isDirty}
+        savingDraft={savingDraft}
       />
 
       {/* Alert Status */}
@@ -289,11 +298,19 @@ export default function ApdForm({ onBack, currentUser, overrideRigNo = null, vie
             </div>
           </div>
 
-          {/* Sub Header (Rig, Tanggal, Last Inspection, Lokasi, Status Rig) */}
-          <div className="border-t-2 border-slate-800 p-2 bg-slate-50 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3 font-bold text-xs">
+          {/* Sub Header (2 Kolom Simetris Sesuai Standar K3) */}
+          <FormHeaderMetadata
+            meta={meta}
+            onMetaChange={handleMetaChange}
+            isLocked={isLocked}
+            errors={headerErrors}
+          >
+            {/* Baris 1: Rig No */}
             <div className="flex items-center space-x-2">
-              <label className="w-16">Rig.</label>
-              <span>:</span>
+              <label className="w-[140px] sm:w-[160px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
+                Rig No
+              </label>
+              <span className="font-normal text-slate-700 flex-shrink-0">:</span>
               <input
                 type="text"
                 name="rigNo"
@@ -301,15 +318,19 @@ export default function ApdForm({ onBack, currentUser, overrideRigNo = null, vie
                 onChange={handleMetaChange}
                 readOnly={isLocked || isKaryawan}
                 placeholder="Rig No"
-                className={`w-full border-b border-slate-400 bg-transparent px-1 py-0.5 font-bold text-blue-900 focus:outline-none ${
-                  isKaryawan || isLocked ? 'bg-slate-100 cursor-not-allowed text-slate-700' : ''
+                className={`flex-1 bg-transparent border-b border-slate-800 rounded-none px-1 py-0.5 text-xs font-bold text-slate-900 focus:outline-none focus:border-blue-600 transition-colors ${
+                  isKaryawan || isLocked ? 'cursor-not-allowed opacity-90' : ''
                 }`}
                 required
               />
             </div>
+
+            {/* Baris 2: Tanggal */}
             <div className="flex items-center space-x-2">
-              <label className="w-16">Tanggal</label>
-              <span>:</span>
+              <label className="w-[140px] sm:w-[160px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
+                Tanggal Pemeriksaan
+              </label>
+              <span className="font-normal text-slate-700 flex-shrink-0">:</span>
               <input
                 type="date"
                 name="tanggal"
@@ -317,13 +338,17 @@ export default function ApdForm({ onBack, currentUser, overrideRigNo = null, vie
                 onChange={handleMetaChange}
                 readOnly={isLocked}
                 disabled={isLocked}
-                className="w-full border-b border-slate-400 bg-transparent px-1 py-0.5 font-bold focus:outline-none disabled:cursor-default"
+                className="flex-1 bg-transparent border-b border-slate-800 rounded-none px-1 py-0.5 text-xs font-semibold text-slate-900 focus:outline-none focus:border-blue-600 transition-colors"
                 required
               />
             </div>
+
+            {/* Baris 3: Last Inspection Date */}
             <div className="flex items-center space-x-2">
-              <label className="w-24 text-[11px] leading-tight">Last Insp. <span className="text-rose-500">*</span></label>
-              <span>:</span>
+              <label className="w-[140px] sm:w-[160px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0 leading-tight">
+                Last Inspection Date / Tgl Terakhir <span className="text-rose-500 font-bold">*</span>
+              </label>
+              <span className="font-normal text-slate-700 flex-shrink-0">:</span>
               <input
                 type="date"
                 name="lastInspectionDate"
@@ -332,40 +357,11 @@ export default function ApdForm({ onBack, currentUser, overrideRigNo = null, vie
                 onChange={handleMetaChange}
                 readOnly={isLocked}
                 disabled={isLocked}
-                className="w-full border-b border-slate-400 bg-transparent px-1 py-0.5 font-bold focus:outline-none disabled:cursor-default"
+                className="flex-1 bg-transparent border-b border-slate-800 rounded-none px-1 py-0.5 text-xs font-semibold text-slate-900 focus:outline-none focus:border-blue-600 transition-colors"
                 required
               />
             </div>
-            <div className="flex items-center space-x-2">
-              <label className="w-16">Lokasi</label>
-              <span>:</span>
-              <input
-                type="text"
-                name="lokasi"
-                value={meta.lokasi}
-                onChange={handleMetaChange}
-                readOnly={isLocked}
-                disabled={isLocked}
-                placeholder="Lokasi Rig"
-                className="w-full border-b border-slate-400 bg-transparent px-1 py-0.5 font-bold focus:outline-none disabled:cursor-default"
-                required
-              />
-            </div>
-            <div className="flex items-center space-x-2">
-              <label className="w-20">Status Rig</label>
-              <span>:</span>
-              <input
-                type="text"
-                name="statusRig"
-                value={meta.statusRig}
-                onChange={handleMetaChange}
-                readOnly={isLocked}
-                disabled={isLocked}
-                placeholder="Operating / Breakdown"
-                className="w-full border-b border-slate-400 bg-transparent px-1 py-0.5 font-bold focus:outline-none disabled:cursor-default"
-              />
-            </div>
-          </div>
+          </FormHeaderMetadata>
 
           {/* Legend Banner Keterangan Symbol */}
           <div className="border-t-2 border-slate-800 p-1.5 bg-slate-200 text-center text-[10px] font-bold text-slate-800">
@@ -376,70 +372,70 @@ export default function ApdForm({ onBack, currentUser, overrideRigNo = null, vie
           </div>
         </div>
 
-        {/* Tombol Tambah Baris Karyawan */}
-        <div className="flex justify-between items-center pt-2">
+        {/* Catatan Petunjuk Tabel */}
+        <div className="flex items-center pt-2">
           <p className="text-[11px] text-slate-500 italic">
-            * Geser tabel ke kanan untuk melihat seluruh item APD.
+            * Periksa seluruh item APD per karyawan dan pilih ✓, X, atau N/A.
           </p>
-          {!isLocked && (
-            <button
-              type="button"
-              onClick={addRow}
-              className="flex items-center space-x-1 px-3 py-1 bg-emerald-600 hover:bg-emerald-700 text-white rounded text-[11px] font-bold transition"
-            >
-              <Plus className="w-3.5 h-3.5" />
-              <span>Tambah Baris Karyawan</span>
-            </button>
-          )}
         </div>
 
         {/* TABEL CHECKLIST APD */}
         <div className="overflow-x-auto border-2 border-slate-800 pointer-events-auto table-scrollbar">
-          <table className="w-full border-collapse text-[10px] text-slate-900 min-w-[1040px]">
+          <table className="w-full table-fixed border-collapse text-[10px] text-slate-900">
+            <colgroup>
+              <col className="w-[26px]" />
+              <col className="w-[11%]" />
+              <col className="w-[8%]" />
+              {APD_COLUMNS.map((c) => (
+                <col key={c.key} />
+              ))}
+              <col className="w-[10%]" />
+              {!isLocked && <col className="w-[54px]" />}
+            </colgroup>
             <thead>
               {/* Header Row 1 */}
-              <tr className="bg-slate-200 text-slate-900 font-bold text-center border-b border-slate-800">
-                <th rowSpan={3} className="border-r border-slate-800 p-1 w-7 min-w-[28px]">No.</th>
-                <th rowSpan={3} className="border-r border-slate-800 p-1.5 w-36 min-w-[130px]">NAMA KARYAWAN</th>
-                <th rowSpan={3} className="border-r border-slate-800 p-1.5 w-24 min-w-[90px]">JABATAN</th>
+              <tr className="bg-slate-200 text-slate-900 font-bold text-center border-b border-slate-800 text-[9.5px] xl:text-[10px]">
+                <th rowSpan={3} className="border-r border-slate-800 p-0.5 whitespace-normal break-words leading-tight">No.</th>
+                <th rowSpan={3} className="border-r border-slate-800 p-1 whitespace-normal break-words leading-tight">NAMA KARYAWAN</th>
+                <th rowSpan={3} className="border-r border-slate-800 p-1 whitespace-normal break-words leading-tight">JABATAN</th>
                 <th colSpan={18} className="border-r border-slate-800 p-1 bg-slate-300 uppercase tracking-wider font-extrabold text-xs">
                   ALAT PELINDUNG DIRI
                 </th>
-                <th rowSpan={3} className="p-2 w-36 min-w-[130px]">KETERANGAN</th>
+                <th rowSpan={3} className="p-1 whitespace-normal break-words leading-tight">KETERANGAN</th>
                 {!isLocked && (
-                  <th rowSpan={3} className="p-1 w-7 border-l border-slate-800 bg-slate-100">#</th>
+                  <th rowSpan={3} className="p-1 border-l border-slate-800 bg-slate-200 text-[9px] xl:text-[10px] font-bold whitespace-nowrap text-center align-middle">ACTION</th>
                 )}
               </tr>
 
               {/* Header Row 2 */}
-              <tr className="bg-slate-100 font-bold text-center border-b border-slate-800 text-[10px]">
-                <th colSpan={2} className="border-r border-slate-800 p-1">Topi Keselamatan</th>
-                <th rowSpan={2} className="border-r border-slate-800 p-0.5 w-9 min-w-[36px] max-w-[40px] leading-tight text-[9px]">Tali<br/>Dagu</th>
-                <th colSpan={3} className="border-r border-slate-800 p-1">Kacamata Keselamatan</th>
-                <th rowSpan={2} className="border-r border-slate-800 p-0.5 w-9 min-w-[36px] max-w-[40px] leading-tight text-[9px]">Sumbat<br/>Telinga</th>
-                <th rowSpan={2} className="border-r border-slate-800 p-0.5 w-9 min-w-[36px] max-w-[40px] text-[9px]">Rompi</th>
-                <th colSpan={2} className="border-r border-slate-800 p-1">Sepatu Keselamatan</th>
-                <th rowSpan={2} className="border-r border-slate-800 p-0.5 w-9 min-w-[36px] max-w-[40px] leading-tight text-[9px]">Seragam</th>
-                <th colSpan={4} className="border-r border-slate-800 p-1">Sarung Tangan</th>
-                <th colSpan={2} className="border-r border-slate-800 p-1">Masker</th>
-                <th rowSpan={2} className="border-r border-slate-800 p-0.5 w-9 min-w-[36px] max-w-[40px] leading-tight text-[9px]">Jas<br/>Hujan</th>
+              <tr className="bg-slate-100 font-bold text-center border-b border-slate-800 text-[7.5px] xl:text-[9px]">
+                <th colSpan={2} className="border-r border-slate-800 px-0.5 py-0.5 whitespace-normal break-normal leading-tight">Topi Keselamatan</th>
+                <th rowSpan={2} className="border-r border-slate-800 px-0 py-0.5 leading-tight whitespace-normal break-normal">Tali Dagu</th>
+                <th colSpan={3} className="border-r border-slate-800 px-0.5 py-0.5 whitespace-normal break-normal leading-tight">Kacamata Keselamatan</th>
+                <th rowSpan={2} className="border-r border-slate-800 px-0 py-0.5 leading-tight whitespace-normal break-normal">Sumbat Telinga</th>
+                <th rowSpan={2} className="border-r border-slate-800 px-0 py-0.5 whitespace-normal break-normal leading-tight">Rompi</th>
+                <th colSpan={2} className="border-r border-slate-800 px-0.5 py-0.5 whitespace-normal break-normal leading-tight">Sepatu Keselamatan</th>
+                <th rowSpan={2} className="border-r border-slate-800 px-0 py-0.5 leading-tight whitespace-normal break-normal">Seragam</th>
+                <th colSpan={4} className="border-r border-slate-800 px-0.5 py-0.5 whitespace-normal break-normal leading-tight">Sarung Tangan</th>
+                <th colSpan={2} className="border-r border-slate-800 px-0.5 py-0.5 whitespace-normal break-normal leading-tight">Masker</th>
+                <th rowSpan={2} className="border-r border-slate-800 px-0 py-0.5 leading-tight whitespace-normal break-normal">Jas Hujan</th>
               </tr>
 
               {/* Header Row 3 - Specific Sub items */}
-              <tr className="bg-slate-50 font-bold text-center border-b-2 border-slate-800 text-[9px]">
-                <th className="border-r border-slate-800 p-0.5 w-9 min-w-[36px] max-w-[40px] leading-tight">Top<br/>Guard</th>
-                <th className="border-r border-slate-800 p-0.5 w-9 min-w-[36px] max-w-[40px] leading-tight">V-<br/>Guard</th>
-                <th className="border-r border-slate-800 p-0.5 w-9 min-w-[36px] max-w-[40px]">Standar</th>
-                <th className="border-r border-slate-800 p-0.5 w-9 min-w-[36px] max-w-[40px]">Goggle</th>
-                <th className="border-r border-slate-800 p-0.5 w-9 min-w-[36px] max-w-[40px]">Resep</th>
-                <th className="border-r border-slate-800 p-0.5 w-9 min-w-[36px] max-w-[40px]">Rubber</th>
-                <th className="border-r border-slate-800 p-0.5 w-9 min-w-[36px] max-w-[40px]">Standar</th>
-                <th className="border-r border-slate-800 p-0.5 w-9 min-w-[36px] max-w-[40px]">Cotton</th>
-                <th className="border-r border-slate-800 p-0.5 w-9 min-w-[36px] max-w-[40px]">HDHG</th>
-                <th className="border-r border-slate-800 p-0.5 w-9 min-w-[36px] max-w-[40px]">Rubber</th>
-                <th className="border-r border-slate-800 p-0.5 w-9 min-w-[36px] max-w-[40px] leading-tight">High<br/>Volt</th>
-                <th className="border-r border-slate-800 p-0.5 w-9 min-w-[36px] max-w-[40px]">HEPA</th>
-                <th className="border-r border-slate-800 p-0.5 w-9 min-w-[36px] max-w-[40px]">Organik</th>
+              <tr className="bg-slate-50 font-bold text-center border-b-2 border-slate-800 text-[7.5px] xl:text-[8.5px]">
+                <th className="border-r border-slate-800 px-0 py-0.5 leading-tight whitespace-normal break-normal">Top Guard</th>
+                <th className="border-r border-slate-800 px-0 py-0.5 leading-tight whitespace-normal break-normal">V-Guard</th>
+                <th className="border-r border-slate-800 px-0 py-0.5 whitespace-normal break-normal leading-tight">Standar</th>
+                <th className="border-r border-slate-800 px-0 py-0.5 whitespace-normal break-normal leading-tight">Goggle</th>
+                <th className="border-r border-slate-800 px-0 py-0.5 whitespace-normal break-normal leading-tight">Resep</th>
+                <th className="border-r border-slate-800 px-0 py-0.5 whitespace-normal break-normal leading-tight">Rubber</th>
+                <th className="border-r border-slate-800 px-0 py-0.5 whitespace-normal break-normal leading-tight">Standar</th>
+                <th className="border-r border-slate-800 px-0 py-0.5 whitespace-normal break-normal leading-tight">Cotton</th>
+                <th className="border-r border-slate-800 px-0 py-0.5 whitespace-normal break-normal leading-tight">HDHG</th>
+                <th className="border-r border-slate-800 px-0 py-0.5 whitespace-normal break-normal leading-tight">Rubber</th>
+                <th className="border-r border-slate-800 px-0 py-0.5 leading-tight whitespace-normal break-normal">High Volt</th>
+                <th className="border-r border-slate-800 px-0 py-0.5 whitespace-normal break-normal leading-tight">HEPA</th>
+                <th className="border-r border-slate-800 px-0 py-0.5 whitespace-normal break-normal leading-tight">Organik</th>
               </tr>
             </thead>
 
@@ -447,12 +443,12 @@ export default function ApdForm({ onBack, currentUser, overrideRigNo = null, vie
               {rows.map((row, rIdx) => (
                 <tr key={row.id} className="hover:bg-blue-50/40 transition">
                   {/* Row Number */}
-                  <td className="border-r border-slate-800 p-1 text-center font-bold bg-slate-50">
+                  <td className="border-r border-slate-800 p-0.5 text-center font-bold bg-slate-50">
                     {row.id}.
                   </td>
 
                   {/* Nama Karyawan */}
-                  <td className="border-r border-slate-800 p-1">
+                  <td className="border-r border-slate-800 p-0.5">
                     <input
                       type="text"
                       value={row.nama}
@@ -460,12 +456,12 @@ export default function ApdForm({ onBack, currentUser, overrideRigNo = null, vie
                       readOnly={isLocked}
                       disabled={isLocked}
                       placeholder="Nama Karyawan"
-                      className="w-full bg-transparent px-1 py-0.5 focus:bg-white focus:outline-none font-semibold disabled:cursor-default"
+                      className="w-full min-w-0 bg-transparent px-1 py-0.5 focus:bg-white focus:outline-none font-semibold text-[10px] xl:text-[11px] disabled:cursor-default"
                     />
                   </td>
 
                   {/* Jabatan */}
-                  <td className="border-r border-slate-800 p-1">
+                  <td className="border-r border-slate-800 p-0.5">
                     <input
                       type="text"
                       value={row.jabatan}
@@ -473,7 +469,7 @@ export default function ApdForm({ onBack, currentUser, overrideRigNo = null, vie
                       readOnly={isLocked}
                       disabled={isLocked}
                       placeholder="Jabatan"
-                      className="w-full bg-transparent px-1 py-0.5 focus:bg-white focus:outline-none disabled:cursor-default"
+                      className="w-full min-w-0 bg-transparent px-1 py-0.5 focus:bg-white focus:outline-none text-[10px] xl:text-[11px] disabled:cursor-default"
                     />
                   </td>
 
@@ -481,13 +477,13 @@ export default function ApdForm({ onBack, currentUser, overrideRigNo = null, vie
                   {APD_COLUMNS.map((col) => {
                     const currentVal = row.apd[col.key] || '';
                     return (
-                      <td key={col.key} className="border-r border-slate-800 p-0.5 text-center">
+                      <td key={col.key} className="border-r border-slate-800 p-0 text-center">
                         <select
                           value={currentVal}
                           onChange={(e) => handleApdStatusChange(rIdx, col.key, e.target.value)}
                           disabled={isLocked}
-                          className={`w-full text-center font-bold text-[10px] focus:outline-none rounded py-0.5 transition ${
-                            isLocked ? 'cursor-default pointer-events-none appearance-none' : 'cursor-pointer'
+                          className={`w-full min-w-0 appearance-none text-center font-bold text-[10px] focus:outline-none rounded py-1 px-0 transition ${
+                            isLocked ? 'cursor-default pointer-events-none' : 'cursor-pointer'
                           } ${
                             currentVal === '✓' || currentVal === 'v'
                               ? 'bg-emerald-100 text-emerald-800 font-extrabold'
@@ -539,15 +535,15 @@ export default function ApdForm({ onBack, currentUser, overrideRigNo = null, vie
 
                   {/* Delete Action */}
                   {!isLocked && (
-                    <td className="p-1 text-center bg-slate-50">
+                    <td className="p-1 text-center align-middle bg-slate-50">
                       {rows.length > 1 && (
                         <button
                           type="button"
                           onClick={() => removeRow(rIdx)}
-                          className="text-slate-400 hover:text-rose-600 transition"
+                          className="inline-flex items-center justify-center text-slate-400 hover:text-rose-600 transition p-0.5"
                           title="Hapus Baris"
                         >
-                          <Trash2 className="w-3.5 h-3.5 mx-auto" />
+                          <Trash2 className="w-3.5 h-3.5" />
                         </button>
                       )}
                     </td>
@@ -557,6 +553,20 @@ export default function ApdForm({ onBack, currentUser, overrideRigNo = null, vie
             </tbody>
           </table>
         </div>
+
+        {/* Tombol Tambah Baris Karyawan (Kiri Bawah Tabel — Seragam) */}
+        {!isLocked && (
+          <div className="flex justify-start">
+            <button
+              type="button"
+              onClick={addRow}
+              className="mt-3 inline-flex items-center gap-1.5 px-3.5 py-2 rounded-lg border border-blue-200 bg-white hover:bg-blue-50 text-blue-600 text-xs font-semibold shadow-2xs transition-colors cursor-pointer"
+            >
+              <Plus className="w-4 h-4" />
+              <span>Tambah Baris Karyawan</span>
+            </button>
+          </div>
+        )}
 
         {/* FOOTER REKOMENDASI */}
         <div className="border-2 border-slate-800 p-3 bg-slate-50 rounded-lg">
@@ -593,11 +603,14 @@ export default function ApdForm({ onBack, currentUser, overrideRigNo = null, vie
 
         {/* Action Buttons & Status Footer */}
         <FormSubmitFooter
-          onBack={onBack}
+          onBack={handleBack}
           onSubmitFinal={handleFinalSubmit}
+          onSaveDraft={saveDraftImmediately}
           onValidate={validateBeforeSubmit}
           meta={meta}
           submitting={submitting}
+          savingDraft={savingDraft}
+          isDirty={isDirty}
           isLocked={isLocked}
           isAdmin={isAdmin}
           adminEditMode={adminEditMode}
@@ -608,6 +621,7 @@ export default function ApdForm({ onBack, currentUser, overrideRigNo = null, vie
           onExportExcel={handleExportApdExcel}
           saveState={saveState}
           recordId={recordId}
+          errorMessage={message?.type === 'error' ? message.text : ''}
         />
       </form>
     </div>

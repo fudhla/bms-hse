@@ -32,9 +32,11 @@ export const createBlankFormTemplate = () => ({
   approverLabel: 'Acknowledged by / Diketahui Oleh',
   approverTitle: 'Tool Pusher',
   headerFields: [
-    { id: 'hf_1', label: 'Date of Inspection / Tgl Pemeriksaan :', type: 'date', value: new Date().toISOString().split('T')[0] },
-    { id: 'hf_2', label: 'Last Inspection / Pemeriksaan Terakhir :', type: 'date', value: '2026-10-15' },
-    { id: 'hf_3', label: 'Rig No / Dept. :', type: 'text', value: '' }
+    { id: 'hf_1', label: 'Date of Inspection / Tgl Pemeriksaan :', type: 'date', value: new Date().toISOString().split('T')[0], required: true },
+    { id: 'hf_2', label: 'Last Inspection Date / Tgl Pemeriksaan Terakhir :', type: 'date', value: '', required: true },
+    { id: 'hf_3', label: 'Rig No / Dept. :', type: 'text', value: '' },
+    { id: 'hf_4', label: 'Lokasi / Location :', type: 'text', value: '', required: true, placeholder: 'Masukkan lokasi operasional (misal: Duri Field, Well #12, Yard)' },
+    { id: 'hf_5', label: 'Status Rig :', type: 'text', value: '', required: true, placeholder: 'Masukkan status rig (misal: Operating, Standby, Moving)' }
   ],
   columns: [
     { id: 'col_no', label: 'NO.', type: 'text', width: '50px' },
@@ -1000,9 +1002,11 @@ export function ensureUniversalGrid(rawSchema) {
       inspectorTitle: rawSchema.inspectorTitle || 'HES Field Officer',
       approverTitle: rawSchema.approverTitle || 'Tool Pusher',
       headerFields: rawSchema.headerFields || [
-        { id: 'hf_1', label: 'Date of Inspection / Tgl Pemeriksaan :', type: 'date', value: new Date().toISOString().split('T')[0] },
-        { id: 'hf_2', label: 'Last Inspection / Pemeriksaan Terakhir :', type: 'date', value: '2026-10-15' },
-        { id: 'hf_3', label: 'Rig No / Dept. :', type: 'text', value: '' }
+        { id: 'hf_1', label: 'Date of Inspection / Tgl Pemeriksaan :', type: 'date', value: new Date().toISOString().split('T')[0], required: true },
+        { id: 'hf_2', label: 'Last Inspection Date / Tgl Pemeriksaan Terakhir :', type: 'date', value: '', required: true },
+        { id: 'hf_3', label: 'Rig No / Dept. :', type: 'text', value: '' },
+        { id: 'hf_4', label: 'Lokasi / Location :', type: 'text', value: '', required: true, placeholder: 'Masukkan lokasi operasional (misal: Duri Field, Well #12, Yard)' },
+        { id: 'hf_5', label: 'Status Rig :', type: 'text', value: '', required: true, placeholder: 'Masukkan status rig (misal: Operating, Standby, Moving)' }
       ],
       columns: rawSchema.columns,
       rows: rawSchema.rows

@@ -5,6 +5,7 @@ import { useInspectionForm } from '../../hooks/useInspectionForm';
 import { generateSpillKitPDF, generateSpillKitExcel } from '../../utils/exportUtils';
 import FormActionHeader from './FormActionHeader';
 import FormSubmitFooter from './FormSubmitFooter';
+import FormHeaderMetadata from './FormHeaderMetadata';
 import DigitalSignatureSection from './DigitalSignatureSection';
 import { isStatusDamaged } from '../../utils/formValidationUtils';
 
@@ -29,6 +30,8 @@ export default function SpillKitForm({ onBack, currentUser, overrideRigNo = null
   const [meta, setMeta] = useState({
     inspectionDate: new Date().toISOString().split('T')[0],
     lastInspectionDate: '',
+    lokasi: '',
+    statusRig: '',
     rigNoDept: overrideRigNo || (isKaryawan && assignedRig ? assignedRig : ''),
     inspectedBy: '',
     acknowledgedBy: '',
@@ -38,11 +41,9 @@ export default function SpillKitForm({ onBack, currentUser, overrideRigNo = null
 
   // Sinkronisasi rigNo: URL override > assigned rig
   useEffect(() => {
-    if (overrideRigNo) {
-      setMeta(prev => ({ ...prev, rigNoDept: overrideRigNo }));
-    } else if (isKaryawan && assignedRig) {
-      setMeta(prev => ({ ...prev, rigNoDept: assignedRig }));
-    }
+    const targetRig = overrideRigNo || (isKaryawan && assignedRig ? assignedRig : '');
+    if (!targetRig) return;
+    setMeta(prev => (prev.rigNoDept === targetRig ? prev : { ...prev, rigNoDept: targetRig }));
   }, [overrideRigNo, isKaryawan, assignedRig]);
 
   // Items State
@@ -57,10 +58,15 @@ export default function SpillKitForm({ onBack, currentUser, overrideRigNo = null
     isAdmin,
     adminEditMode,
     submitting,
+    savingDraft,
+    isDirty,
     saveState,
+    headerErrors,
     message,
     validateBeforeSubmit,
     handleFinalSubmit,
+    handleBack,
+    saveDraftImmediately,
     handleAdminStartEdit,
     handleAdminCancelEdit,
     handleAdminSaveEdit,
@@ -73,6 +79,7 @@ export default function SpillKitForm({ onBack, currentUser, overrideRigNo = null
     overrideRigNo,
     viewMonth,
     viewYear,
+    onBack,
     meta: { ...meta, rigNo: meta.rigNoDept, hfoName: meta.inspectedBy, toolPusherName: meta.acknowledgedBy },
     setMeta: (updater) => {
       setMeta(prev => {
@@ -168,11 +175,11 @@ export default function SpillKitForm({ onBack, currentUser, overrideRigNo = null
   };
 
   return (
-    <div className="form-sheet rounded-xl border border-slate-300 shadow-md p-4 sm:p-6 max-w-[1100px] mx-auto text-xs font-sans">
+    <div className="form-sheet rounded-xl border border-slate-300 shadow-md p-3 sm:p-4 w-full max-w-none text-xs font-sans">
       {/* Navigation Header & Auto-Save / Export */}
       <FormActionHeader
         title="Spill Kit Inspection"
-        onBack={onBack}
+        onBack={handleBack}
         docNo="BMSD/48/FO/HSE/09/21"
         status={status}
         saveState={saveState}
@@ -187,6 +194,8 @@ export default function SpillKitForm({ onBack, currentUser, overrideRigNo = null
         onCancelAdminEdit={handleAdminCancelEdit}
         onSaveAdminEdit={handleAdminSaveEdit}
         submitting={submitting}
+        isDirty={isDirty}
+        savingDraft={savingDraft}
       />
 
       {/* Alert Notification */}
@@ -238,11 +247,16 @@ export default function SpillKitForm({ onBack, currentUser, overrideRigNo = null
             </div>
           </div>
 
-          {/* Sub Header Information */}
-          <div className="border-t-2 border-slate-800 p-4 sm:p-5 bg-white space-y-2.5 text-xs">
+          {/* Sub Header Information (2 Kolom Simetris Sesuai Standar K3) */}
+          <FormHeaderMetadata
+            meta={meta}
+            onMetaChange={handleMetaChange}
+            isLocked={isLocked}
+            errors={headerErrors}
+          >
             {/* Baris 1: Date of Inspection / Tgl Pemeriksaan */}
-            <div className="flex items-center space-x-2 max-w-2xl">
-              <label className="w-[280px] sm:w-[320px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
+            <div className="flex items-center space-x-2">
+              <label className="w-[140px] sm:w-[160px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
                 Date of Inspection / Tgl Pemeriksaan
               </label>
               <span className="font-normal text-slate-700 flex-shrink-0">:</span>
@@ -258,8 +272,8 @@ export default function SpillKitForm({ onBack, currentUser, overrideRigNo = null
             </div>
 
             {/* Baris 2: Last Inspection / Pemeriksaan Terakhir */}
-            <div className="flex items-center space-x-2 max-w-2xl">
-              <label className="w-[280px] sm:w-[320px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
+            <div className="flex items-center space-x-2">
+              <label className="w-[140px] sm:w-[160px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0 leading-tight">
                 Last Inspection / Pemeriksaan Terakhir <span className="text-rose-500 font-bold">*</span>
               </label>
               <span className="font-normal text-slate-700 flex-shrink-0">:</span>
@@ -276,8 +290,8 @@ export default function SpillKitForm({ onBack, currentUser, overrideRigNo = null
             </div>
 
             {/* Baris 3: Rig No / Dept. */}
-            <div className="flex items-center space-x-2 max-w-2xl">
-              <label className="w-[280px] sm:w-[320px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
+            <div className="flex items-center space-x-2">
+              <label className="w-[140px] sm:w-[160px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
                 Rig No / Dept.
               </label>
               <span className="font-normal text-slate-700 flex-shrink-0">:</span>
@@ -294,64 +308,82 @@ export default function SpillKitForm({ onBack, currentUser, overrideRigNo = null
                 required
               />
             </div>
+          </FormHeaderMetadata>
 
-            {/* Legend / Keterangan Simbol */}
-            <div className="pt-2 flex items-center space-x-6 text-[11px]">
-              <div className="flex items-center border border-slate-800 bg-white">
-                <span className="px-3 py-0.5 border-r border-slate-800 font-black text-emerald-700 bg-emerald-50">✓</span>
-                <span className="px-2 py-0.5 font-semibold text-slate-700">Kondisi Bagus</span>
-              </div>
-              <div className="flex items-center border border-slate-800 bg-white">
-                <span className="px-3 py-0.5 border-r border-slate-800 font-black text-rose-600 bg-rose-50">✕</span>
-                <span className="px-2 py-0.5 font-semibold text-slate-700">Kondisi Rusak / Kurang</span>
-              </div>
-              <div className="flex items-center border border-slate-800 bg-white">
-                <span className="px-3 py-0.5 border-r border-slate-800 font-black text-slate-600 bg-slate-100">N/A</span>
-                <span className="px-2 py-0.5 font-semibold text-slate-700">Tidak Ada / Tidak Berlaku</span>
-              </div>
+          {/* Legend / Keterangan Simbol */}
+          <div className="border-t border-slate-300 p-2.5 bg-white flex items-center space-x-6 text-[11px]">
+            <div className="flex items-center border border-slate-800 bg-white">
+              <span className="px-3 py-0.5 border-r border-slate-800 font-black text-emerald-700 bg-emerald-50">✓</span>
+              <span className="px-2 py-0.5 font-semibold text-slate-700">Kondisi Bagus</span>
+            </div>
+            <div className="flex items-center border border-slate-800 bg-white">
+              <span className="px-3 py-0.5 border-r border-slate-800 font-black text-rose-600 bg-rose-50">✕</span>
+              <span className="px-2 py-0.5 font-semibold text-slate-700">Kondisi Rusak / Kurang</span>
+            </div>
+            <div className="flex items-center border border-slate-800 bg-white">
+              <span className="px-3 py-0.5 border-r border-slate-800 font-black text-slate-600 bg-slate-100">N/A</span>
+              <span className="px-2 py-0.5 font-semibold text-slate-700">Tidak Ada / Tidak Berlaku</span>
             </div>
           </div>
         </div>
 
         {/* TABEL PEMERIKSAAN SPILL KIT */}
         <div className="overflow-x-auto border-2 border-slate-800 pointer-events-auto table-scrollbar">
-          <table className="w-full border-collapse text-[11px] text-slate-900 min-w-[700px]">
+          <table className="w-full table-fixed border-collapse text-[11px] text-slate-900">
+            <colgroup>
+              <col className="w-[38px]" />
+              <col className="w-[32%]" />
+              <col className="w-[10%]" />
+              <col className="w-[11%]" />
+              <col />
+              {isAdmin && <col className="w-[44px]" />}
+            </colgroup>
             <thead>
               <tr className="bg-slate-200 font-bold text-center border-b-2 border-slate-800 uppercase">
-                <th className="border-r border-slate-800 p-2 w-12">NO.</th>
-                <th className="border-r border-slate-800 p-2 min-w-[220px] text-left">Daftar Isi</th>
-                <th className="border-r border-slate-800 p-2 w-28">Jumlah</th>
-                <th className="border-r border-slate-800 p-2 w-32">Kondisi</th>
-                <th className="p-2 min-w-[200px] text-left">Temuan</th>
-                <th className="p-1 w-8 bg-slate-100 border-l border-slate-800">Action</th>
+                <th className="border-r border-slate-800 p-1.5 whitespace-normal break-words leading-tight">NO.</th>
+                <th className="border-r border-slate-800 p-1.5 text-left whitespace-normal break-words leading-tight">Daftar Isi</th>
+                <th className="border-r border-slate-800 p-1.5 whitespace-normal break-words leading-tight">Jumlah</th>
+                <th className="border-r border-slate-800 p-1.5 whitespace-normal break-words leading-tight">Kondisi</th>
+                <th className="p-1.5 text-left whitespace-normal break-words leading-tight">Temuan</th>
+                {isAdmin && (
+                  <th className="p-1 bg-slate-100 border-l border-slate-800 whitespace-normal break-words leading-tight">Action</th>
+                )}
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800 font-medium">
               {items.map((row, index) => (
                 <tr key={row.id} className="hover:bg-blue-50/40 transition">
                   {/* NO. */}
-                  <td className="border-r border-slate-800 text-center font-bold bg-slate-50 p-2">{index + 1}</td>
+                  <td className="border-r border-slate-800 text-center font-bold bg-slate-50 p-1.5">{index + 1}</td>
 
-                  {/* Daftar Isi */}
-                  <td className="border-r border-slate-800 p-2">
-                    <input
-                      type="text"
-                      value={row.daftarIsi}
-                      onChange={(e) => handleItemChange(index, 'daftarIsi', e.target.value)}
-                      placeholder="Nama item..."
-                      className="w-full bg-transparent border-b border-transparent hover:border-slate-300 focus:border-blue-600 focus:outline-none font-semibold text-slate-800"
-                      required
-                    />
+                  {/* Daftar Isi: Statis read-only bagi User Rig, dapat diedit Admin */}
+                  <td className="border-r border-slate-800 p-1.5">
+                    {isAdmin ? (
+                      <input
+                        type="text"
+                        value={row.daftarIsi}
+                        onChange={(e) => handleItemChange(index, 'daftarIsi', e.target.value)}
+                        readOnly={isLocked}
+                        placeholder="Nama item..."
+                        className="w-full min-w-0 bg-transparent border-b border-transparent hover:border-slate-300 focus:border-blue-600 focus:outline-none font-semibold text-slate-800"
+                        required
+                      />
+                    ) : (
+                      <span className="font-semibold text-slate-800 block leading-snug break-words">
+                        {row.daftarIsi}
+                      </span>
+                    )}
                   </td>
 
                   {/* Jumlah */}
-                  <td className="border-r border-slate-800 p-2 text-center">
+                  <td className="border-r border-slate-800 p-1 text-center">
                     <input
                       type="text"
                       value={row.jumlah}
                       onChange={(e) => handleItemChange(index, 'jumlah', e.target.value)}
+                      readOnly={isLocked}
                       placeholder="Qty"
-                      className="w-full text-center bg-transparent border-b border-slate-300 focus:outline-none focus:border-blue-600 font-bold"
+                      className="w-full min-w-0 text-center bg-transparent border-b border-slate-300 focus:outline-none focus:border-blue-600 font-bold px-1 py-0.5"
                     />
                   </td>
 
@@ -360,7 +392,8 @@ export default function SpillKitForm({ onBack, currentUser, overrideRigNo = null
                     <select
                       value={row.kondisi}
                       onChange={(e) => handleItemChange(index, 'kondisi', e.target.value)}
-                      className={`w-full font-black text-center text-xs py-1 rounded focus:outline-none cursor-pointer transition ${
+                      disabled={isLocked}
+                      className={`w-full min-w-0 font-black text-center text-xs py-1 rounded focus:outline-none cursor-pointer transition ${
                         row.kondisi === '✓' || row.kondisi === '√' ? 'bg-emerald-100 text-emerald-800 font-extrabold' : 
                         row.kondisi === '✕' || row.kondisi === 'X' || row.kondisi === '✗' ? 'bg-rose-100 text-rose-800 font-extrabold' : 
                         row.kondisi === 'N/A' ? 'bg-slate-200 text-slate-700' : 'bg-transparent text-slate-400 font-normal'
@@ -374,7 +407,7 @@ export default function SpillKitForm({ onBack, currentUser, overrideRigNo = null
                   </td>
 
                   {/* Temuan */}
-                  <td className="p-2">
+                  <td className="p-1.5">
                     {(() => {
                       const isDamaged = isStatusDamaged(row.kondisi);
                       const isMissing = isDamaged && !row.temuan?.trim();
@@ -384,8 +417,9 @@ export default function SpillKitForm({ onBack, currentUser, overrideRigNo = null
                             type="text"
                             value={row.temuan}
                             onChange={(e) => handleItemChange(index, 'temuan', e.target.value)}
+                            readOnly={isLocked}
                             placeholder={isDamaged ? "Wajib isi catatan temuan..." : "Catatan temuan..."}
-                            className={`w-full bg-transparent border-b focus:outline-none focus:border-blue-600 transition-colors ${
+                            className={`w-full min-w-0 bg-transparent border-b focus:outline-none focus:border-blue-600 transition-colors px-1 py-0.5 ${
                               isMissing
                                 ? 'border-red-500 bg-red-50/50 text-red-900 placeholder-red-400 font-medium'
                                 : 'border-slate-300'
@@ -401,17 +435,20 @@ export default function SpillKitForm({ onBack, currentUser, overrideRigNo = null
                     })()}
                   </td>
 
-                  {/* Action Remove */}
-                  <td className="p-1 text-center bg-slate-50 border-l border-slate-800">
-                    <button
-                      type="button"
-                      onClick={() => handleRemoveRow(index)}
-                      className="text-rose-500 hover:text-rose-700 p-1 transition"
-                      title="Hapus Baris"
-                    >
-                      <Trash2 className="w-3.5 h-3.5" />
-                    </button>
-                  </td>
+                  {/* Action Remove (Khusus Admin) */}
+                  {isAdmin && (
+                    <td className="p-1 text-center bg-slate-50 border-l border-slate-800">
+                      <button
+                        type="button"
+                        onClick={() => handleRemoveRow(index)}
+                        disabled={isLocked}
+                        className="text-rose-500 hover:text-rose-700 p-1 transition disabled:opacity-30 cursor-pointer"
+                        title="Hapus Baris"
+                      >
+                        <Trash2 className="w-3.5 h-3.5 mx-auto" />
+                      </button>
+                    </td>
+                  )}
                 </tr>
               ))}
             </tbody>
@@ -421,14 +458,16 @@ export default function SpillKitForm({ onBack, currentUser, overrideRigNo = null
         {/* Note / Catatan Kaki */}
         <div className="flex justify-between items-center text-[10px] text-slate-600 italic">
           <span>Note : List dapat disesuaikan dengan kontrak pelanggan</span>
-          <button
-            type="button"
-            onClick={handleAddRow}
-            className="flex items-center space-x-1 px-3 py-1 bg-blue-50 text-blue-700 border border-blue-200 rounded-lg font-bold not-italic hover:bg-blue-100 transition"
-          >
-            <Plus className="w-3.5 h-3.5" />
-            <span>Tambah Baris Item</span>
-          </button>
+          {isAdmin && !isLocked && (
+            <button
+              type="button"
+              onClick={handleAddRow}
+              className="flex items-center space-x-1 px-3 py-1 bg-blue-50 text-blue-700 border border-blue-200 rounded-lg font-bold not-italic hover:bg-blue-100 transition cursor-pointer"
+            >
+              <Plus className="w-3.5 h-3.5" />
+              <span>Tambah Baris Item</span>
+            </button>
+          )}
         </div>
         </div>
 
@@ -449,11 +488,14 @@ export default function SpillKitForm({ onBack, currentUser, overrideRigNo = null
 
         {/* Action Buttons & Status Footer */}
         <FormSubmitFooter
-          onBack={onBack}
+          onBack={handleBack}
           onSubmitFinal={handleFinalSubmit}
+          onSaveDraft={saveDraftImmediately}
           onValidate={validateBeforeSubmit}
           meta={meta}
           submitting={submitting}
+          savingDraft={savingDraft}
+          isDirty={isDirty}
           isLocked={isLocked}
           isAdmin={isAdmin}
           adminEditMode={adminEditMode}
@@ -464,6 +506,7 @@ export default function SpillKitForm({ onBack, currentUser, overrideRigNo = null
           onExportExcel={handleExportSpillKitExcel}
           saveState={saveState}
           recordId={recordId}
+          errorMessage={message?.type === 'error' ? message.text : ''}
         />
       </form>
     </div>

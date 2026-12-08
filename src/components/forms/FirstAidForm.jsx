@@ -5,6 +5,7 @@ import { useInspectionForm } from '../../hooks/useInspectionForm';
 import { generateFirstAidPDF, generateFirstAidExcel } from '../../utils/exportUtils';
 import FormActionHeader from './FormActionHeader';
 import FormSubmitFooter from './FormSubmitFooter';
+import FormHeaderMetadata from './FormHeaderMetadata';
 import DigitalSignatureSection from './DigitalSignatureSection';
 import { isStatusDamaged } from '../../utils/formValidationUtils';
 
@@ -44,6 +45,8 @@ export default function FirstAidForm({ onBack, currentUser, overrideRigNo = null
     inspectionDate: new Date().toISOString().split('T')[0],
     lastInspectionDate: '',
     lastInspection: '',
+    lokasi: '',
+    statusRig: '',
     rigNoDept: overrideRigNo || (isKaryawan && assignedRig ? assignedRig : ''),
     inspectedByName: '',
     acknowledgedByName: '',
@@ -53,11 +56,9 @@ export default function FirstAidForm({ onBack, currentUser, overrideRigNo = null
 
   // Sinkronisasi rigNo: URL override > assigned rig
   useEffect(() => {
-    if (overrideRigNo) {
-      setMeta(prev => ({ ...prev, rigNoDept: overrideRigNo }));
-    } else if (isKaryawan && assignedRig) {
-      setMeta(prev => ({ ...prev, rigNoDept: assignedRig }));
-    }
+    const targetRig = overrideRigNo || (isKaryawan && assignedRig ? assignedRig : '');
+    if (!targetRig) return;
+    setMeta(prev => (prev.rigNoDept === targetRig ? prev : { ...prev, rigNoDept: targetRig }));
   }, [overrideRigNo, isKaryawan, assignedRig]);
 
   const [items, setItems] = useState(INITIAL_ITEMS);
@@ -71,10 +72,15 @@ export default function FirstAidForm({ onBack, currentUser, overrideRigNo = null
     isAdmin,
     adminEditMode,
     submitting,
+    savingDraft,
+    isDirty,
     saveState,
+    headerErrors,
     message,
     validateBeforeSubmit,
     handleFinalSubmit,
+    handleBack,
+    saveDraftImmediately,
     handleAdminStartEdit,
     handleAdminCancelEdit,
     handleAdminSaveEdit,
@@ -87,6 +93,7 @@ export default function FirstAidForm({ onBack, currentUser, overrideRigNo = null
     overrideRigNo,
     viewMonth,
     viewYear,
+    onBack,
     meta: { ...meta, rigNo: meta.rigNoDept, hfoName: meta.inspectedByName, toolPusherName: meta.acknowledgedByName },
     setMeta: (updater) => {
       setMeta(prev => {
@@ -164,11 +171,11 @@ export default function FirstAidForm({ onBack, currentUser, overrideRigNo = null
   };
 
   return (
-    <div className="form-sheet rounded-xl border border-slate-300 shadow-md p-4 sm:p-6 max-w-[1200px] mx-auto text-xs font-sans">
+    <div className="form-sheet rounded-xl border border-slate-300 shadow-md p-3 sm:p-4 w-full max-w-none text-xs font-sans">
       {/* Header Bar Kontrol & Auto-Save / Export */}
       <FormActionHeader
         title="First Aid Box Inspection"
-        onBack={onBack}
+        onBack={handleBack}
         docNo="BMSD/46/FO/HSE/04/25"
         status={status}
         saveState={saveState}
@@ -183,6 +190,8 @@ export default function FirstAidForm({ onBack, currentUser, overrideRigNo = null
         onCancelAdminEdit={handleAdminCancelEdit}
         onSaveAdminEdit={handleAdminSaveEdit}
         submitting={submitting}
+        isDirty={isDirty}
+        savingDraft={savingDraft}
       />
 
       {/* Alert Status */}
@@ -234,11 +243,16 @@ export default function FirstAidForm({ onBack, currentUser, overrideRigNo = null
             </div>
           </div>
 
-          {/* Sub Header (Date of Inspection, Last Inspection, Rig No / Dept.) */}
-          <div className="border-t-2 border-slate-800 p-4 sm:p-5 bg-white space-y-2.5 text-xs">
+          {/* Sub Header (2 Kolom Simetris Sesuai Standar K3) */}
+          <FormHeaderMetadata
+            meta={meta}
+            onMetaChange={handleMetaChange}
+            isLocked={isLocked}
+            errors={headerErrors}
+          >
             {/* Baris 1: Date of Inspection / Tgl Pemeriksaan */}
-            <div className="flex items-center space-x-2 max-w-2xl">
-              <label className="w-[280px] sm:w-[320px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
+            <div className="flex items-center space-x-2">
+              <label className="w-[140px] sm:w-[160px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
                 Date of Inspection / Tgl Pemeriksaan
               </label>
               <span className="font-normal text-slate-700 flex-shrink-0">:</span>
@@ -254,9 +268,9 @@ export default function FirstAidForm({ onBack, currentUser, overrideRigNo = null
             </div>
 
             {/* Baris 2: Last Inspection Date / Tgl Pemeriksaan Terakhir */}
-            <div className="flex items-center space-x-2 max-w-2xl">
-              <label className="w-[280px] sm:w-[320px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
-                Last Inspection Date / Tgl Pemeriksaan Terakhir <span className="text-rose-500 font-bold">*</span>
+            <div className="flex items-center space-x-2">
+              <label className="w-[140px] sm:w-[160px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0 leading-tight">
+                Last Inspection Date / Tgl Terakhir <span className="text-rose-500 font-bold">*</span>
               </label>
               <span className="font-normal text-slate-700 flex-shrink-0">:</span>
               <input
@@ -275,8 +289,8 @@ export default function FirstAidForm({ onBack, currentUser, overrideRigNo = null
             </div>
 
             {/* Baris 3: Rig No / Dept. */}
-            <div className="flex items-center space-x-2 max-w-2xl">
-              <label className="w-[280px] sm:w-[320px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
+            <div className="flex items-center space-x-2">
+              <label className="w-[140px] sm:w-[160px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0">
                 Rig No / Dept.
               </label>
               <span className="font-normal text-slate-700 flex-shrink-0">:</span>
@@ -293,21 +307,30 @@ export default function FirstAidForm({ onBack, currentUser, overrideRigNo = null
                 required
               />
             </div>
-          </div>
+          </FormHeaderMetadata>
         </div>
 
         {/* TABEL PEMERIKSAAN P3K */}
         <div className="overflow-x-auto border-2 border-slate-800 pointer-events-auto table-scrollbar">
-          <table className="w-full border-collapse text-[11px] text-slate-900 min-w-[800px]">
+          <table className="w-full table-fixed border-collapse text-[11px] text-slate-900">
+            <colgroup>
+              <col className="w-[34px]" />
+              <col className="w-[28%]" />
+              <col className="w-[12%]" />
+              <col className="w-[8%]" />
+              <col className="w-[14%]" />
+              <col className="w-[9%]" />
+              <col />
+            </colgroup>
             <thead>
               <tr className="bg-slate-300 font-bold text-center border-b-2 border-slate-800">
-                <th className="border-r border-slate-800 p-2 w-10">NO.</th>
-                <th className="border-r border-slate-800 p-2 text-left">Jenis Obat</th>
-                <th className="border-r border-slate-800 p-2 w-28">Ukuran</th>
-                <th className="border-r border-slate-800 p-2 w-20">Jumlah</th>
-                <th className="border-r border-slate-800 p-2 w-36">Tanggal Kadaluarsa</th>
-                <th className="border-r border-slate-800 p-2 w-28">Kondisi</th>
-                <th className="p-2 text-left">Temuan</th>
+                <th className="border-r border-slate-800 p-1.5 whitespace-normal break-words leading-tight">NO.</th>
+                <th className="border-r border-slate-800 p-1.5 text-left whitespace-normal break-words leading-tight">Jenis Obat</th>
+                <th className="border-r border-slate-800 p-1.5 whitespace-normal break-words leading-tight">Ukuran</th>
+                <th className="border-r border-slate-800 p-1.5 whitespace-normal break-words leading-tight">Jumlah</th>
+                <th className="border-r border-slate-800 p-1.5 whitespace-normal break-words leading-tight">Tanggal Kadaluarsa</th>
+                <th className="border-r border-slate-800 p-1.5 whitespace-normal break-words leading-tight">Kondisi</th>
+                <th className="p-1.5 text-left whitespace-normal break-words leading-tight">Temuan</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-slate-800 font-medium">
@@ -324,7 +347,7 @@ export default function FirstAidForm({ onBack, currentUser, overrideRigNo = null
                       value={row.jumlah}
                       onChange={(e) => handleItemChange(index, 'jumlah', e.target.value)}
                       placeholder="Qty"
-                      className="w-full text-center bg-transparent border-b border-slate-300 focus:outline-none focus:border-blue-600 font-bold"
+                      className="w-full min-w-0 text-center bg-transparent border-b border-slate-300 focus:outline-none focus:border-blue-600 font-bold text-[11px] px-0.5 py-0.5"
                     />
                   </td>
 
@@ -334,7 +357,7 @@ export default function FirstAidForm({ onBack, currentUser, overrideRigNo = null
                       type="date"
                       value={row.expDate}
                       onChange={(e) => handleItemChange(index, 'expDate', e.target.value)}
-                      className="w-full text-center bg-transparent border-b border-slate-300 focus:outline-none"
+                      className="w-full min-w-0 text-center bg-transparent border-b border-slate-300 focus:outline-none text-[10px] px-0.5 py-0.5"
                     />
                   </td>
 
@@ -416,11 +439,14 @@ export default function FirstAidForm({ onBack, currentUser, overrideRigNo = null
 
         {/* Action Buttons & Status Footer */}
         <FormSubmitFooter
-          onBack={onBack}
+          onBack={handleBack}
           onSubmitFinal={handleFinalSubmit}
+          onSaveDraft={saveDraftImmediately}
           onValidate={validateBeforeSubmit}
           meta={meta}
           submitting={submitting}
+          savingDraft={savingDraft}
+          isDirty={isDirty}
           isLocked={isLocked}
           isAdmin={isAdmin}
           adminEditMode={adminEditMode}
@@ -431,6 +457,7 @@ export default function FirstAidForm({ onBack, currentUser, overrideRigNo = null
           onExportExcel={handleExportFirstAidExcel}
           saveState={saveState}
           recordId={recordId}
+          errorMessage={message?.type === 'error' ? message.text : ''}
         />
       </form>
     </div>

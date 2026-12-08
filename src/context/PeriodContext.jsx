@@ -1,76 +1,106 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState, useCallback } from 'react';
 
 const PeriodContext = createContext(null);
 
+const STORAGE_PERIOD_KEY = 'bms_selected_period';
+const STORAGE_YEAR_KEY = 'bms_selected_year';
+const STORAGE_MONTH_KEY = 'bms_selected_month';
+
+/**
+ * Membaca nilai awal dari localStorage
+ * Aturan Fallback Default: Jika localStorage masih kosong atau datanya rusak/tidak valid (NaN),
+ * fallback default WAJIB ke bulan dan tahun berjalan saat ini (new Date()).
+ */
+function getInitialValues() {
+  const now = new Date();
+  const currentMonth = now.getMonth() + 1;
+  const currentYear = now.getFullYear();
+
+  try {
+    // 1. Coba baca dari 'bms_selected_period' (format 'YYYY-MM')
+    const savedPeriod = localStorage.getItem(STORAGE_PERIOD_KEY);
+    if (savedPeriod && /^\d{4}-\d{2}$/.test(savedPeriod)) {
+      const [y, m] = savedPeriod.split('-').map(Number);
+      if (!isNaN(y) && !isNaN(m) && m >= 1 && m <= 12 && y >= 2020 && y <= 2099) {
+        return { month: m, year: y };
+      }
+    }
+
+    // 2. Coba baca dari 'bms_selected_year' dan 'bms_selected_month'
+    const savedYear = Number(localStorage.getItem(STORAGE_YEAR_KEY));
+    const savedMonth = Number(localStorage.getItem(STORAGE_MONTH_KEY));
+    if (!isNaN(savedYear) && !isNaN(savedMonth) && savedMonth >= 1 && savedMonth <= 12 && savedYear >= 2020 && savedYear <= 2099) {
+      return { month: savedMonth, year: savedYear };
+    }
+  } catch (e) {
+    console.warn('Gagal membaca periode dari localStorage:', e);
+  }
+
+  // Fallback default ke bulan dan tahun berjalan saat ini
+  return { month: currentMonth, year: currentYear };
+}
+
 export function PeriodProvider({ children }) {
-  const currentDate = new Date();
-  const currentMonth = currentDate.getMonth() + 1;
-  const currentYear = currentDate.getFullYear();
+  // State tunggal terintegrasi agar month dan year tidak mengalami race condition
+  const [values, setValues] = useState(getInitialValues);
+  const selectedMonth = values.month;
+  const selectedYear = values.year;
 
-  // Membaca nilai awal dari localStorage ('bms_selected_period' atau fallback)
-  // Default saat pertama kali dimuat adalah bulan & tahun berjalan saat ini
-  const getInitialValues = () => {
+  // Persist pasangan { month, year } dan period 'YYYY-MM' secara konsisten ke localStorage
+  const saveToStorage = useCallback((y, m) => {
+    const periodStr = `${y}-${String(m).padStart(2, '0')}`;
     try {
-      const savedPeriod = localStorage.getItem('bms_selected_period');
-      if (savedPeriod && /^\d{4}-\d{2}$/.test(savedPeriod)) {
-        const [y, m] = savedPeriod.split('-').map(Number);
-        if (!isNaN(y) && !isNaN(m) && m >= 1 && m <= 12) {
-          return { month: m, year: y };
-        }
-      }
-      const savedMonth = Number(localStorage.getItem('bms_selected_month'));
-      const savedYear = Number(localStorage.getItem('bms_selected_year'));
-      if (savedMonth >= 1 && savedMonth <= 12 && savedYear >= 2000 && savedYear <= 2100) {
-        return { month: savedMonth, year: savedYear };
-      }
+      localStorage.setItem(STORAGE_PERIOD_KEY, periodStr);
+      localStorage.setItem(STORAGE_YEAR_KEY, String(y));
+      localStorage.setItem(STORAGE_MONTH_KEY, String(m));
     } catch (e) {
-      console.warn('Gagal membaca periode dari localStorage:', e);
+      console.warn('Gagal menyimpan periode ke localStorage:', e);
     }
-    return { month: currentMonth, year: currentYear };
-  };
+  }, []);
 
-  const initial = getInitialValues();
-  const [selectedMonth, setSelectedMonthState] = useState(initial.month);
-  const [selectedYear, setSelectedYearState] = useState(initial.year);
+  // Update Year & Month secara atomik dalam satu batch render
+  const setPeriodYearAndMonth = useCallback((y, m) => {
+    const numY = Number(y);
+    const numM = Number(m);
+    if (!isNaN(numY) && !isNaN(numM) && numM >= 1 && numM <= 12 && numY >= 2020 && numY <= 2099) {
+      setValues({ year: numY, month: numM });
+      saveToStorage(numY, numM);
+    }
+  }, [saveToStorage]);
 
-  // Update Period YYYY-MM dan simpan ke localStorage
-  const setSelectedPeriod = (val) => {
-    if (!val || !/^\d{4}-\d{2}$/.test(val)) return;
+  // Update Period YYYY-MM
+  const setSelectedPeriod = useCallback((val) => {
+    if (!val || typeof val !== 'string' || !/^\d{4}-\d{2}$/.test(val)) return;
     const [y, m] = val.split('-').map(Number);
-    if (!isNaN(y) && !isNaN(m) && m >= 1 && m <= 12) {
-      setSelectedYearState(y);
-      setSelectedMonthState(m);
-      try {
-        localStorage.setItem('bms_selected_period', val);
-        localStorage.setItem('bms_selected_year', String(y));
-        localStorage.setItem('bms_selected_month', String(m));
-      } catch (e) {}
+    if (!isNaN(y) && !isNaN(m) && m >= 1 && m <= 12 && y >= 2020 && y <= 2099) {
+      setValues({ year: y, month: m });
+      saveToStorage(y, m);
     }
-  };
+  }, [saveToStorage]);
 
-  const setSelectedMonth = (val) => {
+  // Update Month (fungsional untuk menghindari stale closure)
+  const setSelectedMonth = useCallback((val) => {
     const num = Number(val);
     if (!isNaN(num) && num >= 1 && num <= 12) {
-      setSelectedMonthState(num);
-      const newPeriod = `${selectedYear}-${String(num).padStart(2, '0')}`;
-      try {
-        localStorage.setItem('bms_selected_month', String(num));
-        localStorage.setItem('bms_selected_period', newPeriod);
-      } catch (e) {}
+      setValues(prev => {
+        const next = { year: prev.year, month: num };
+        saveToStorage(next.year, next.month);
+        return next;
+      });
     }
-  };
+  }, [saveToStorage]);
 
-  const setSelectedYear = (val) => {
+  // Update Year (dukung rentang fleksibel 2020 - 2099)
+  const setSelectedYear = useCallback((val) => {
     const num = Number(val);
-    if (!isNaN(num) && num >= 2000 && num <= 2100) {
-      setSelectedYearState(num);
-      const newPeriod = `${num}-${String(selectedMonth).padStart(2, '0')}`;
-      try {
-        localStorage.setItem('bms_selected_year', String(num));
-        localStorage.setItem('bms_selected_period', newPeriod);
-      } catch (e) {}
+    if (!isNaN(num) && num >= 2020 && num <= 2099) {
+      setValues(prev => {
+        const next = { year: num, month: prev.month };
+        saveToStorage(next.year, next.month);
+        return next;
+      });
     }
-  };
+  }, [saveToStorage]);
 
   // Format Periode Standar ISO: 'YYYY-MM'
   const selectedPeriod = `${selectedYear}-${String(selectedMonth).padStart(2, '0')}`;
@@ -85,6 +115,7 @@ export function PeriodProvider({ children }) {
         setSelectedYear,
         selectedPeriod,
         setSelectedPeriod,
+        setPeriodYearAndMonth,
         period
       }}
     >
@@ -107,6 +138,7 @@ export function usePeriod() {
       setSelectedYear: () => {},
       selectedPeriod: p,
       setSelectedPeriod: () => {},
+      setPeriodYearAndMonth: () => {},
       period: p
     };
   }

@@ -132,11 +132,24 @@ export default function FormActionHeader({
   statusLaporan = 'Draft',
   catatanAdmin = '',
   onReviewReport,
-  submitting = false
+  submitting = false,
+  isDirty = false,
+  savingDraft = false
 }) {
   const { user } = useAuth();
   const effectiveIsAdmin = isAdmin || user?.role === 'admin' || user?.username === 'admin_besmindo';
   const [showGuideModal, setShowGuideModal] = useState(false);
+  const [isReturning, setIsReturning] = useState(false);
+
+  const handleBackClick = async () => {
+    if (isReturning || typeof onBack !== 'function') return;
+    setIsReturning(true);
+    try {
+      await onBack();
+    } finally {
+      setIsReturning(false);
+    }
+  };
 
   const isSubmitted = status === 'submitted' || statusLaporan === 'Submitted' || statusLaporan === 'Approved';
 
@@ -273,14 +286,19 @@ export default function FormActionHeader({
       <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-3 pb-4 mb-4 border-b border-slate-300">
         {/* Tombol Kembali & Status Draft/Submitted/Admin Edit */}
         <div className="flex items-center flex-wrap gap-2.5">
-          {/* ── Tombol Kembali — selalu teks gelap ── */}
+          {/* ── Tombol Kembali — selalu teks gelap, flush draft sebelum pindah ── */}
           <button
             type="button"
-            onClick={onBack}
-            className="flex items-center space-x-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold rounded-lg transition text-xs shadow-sm border border-slate-300 cursor-pointer"
+            onClick={handleBackClick}
+            disabled={isReturning}
+            className="flex items-center space-x-1.5 px-3 py-1.5 bg-slate-100 hover:bg-slate-200 text-slate-800 font-bold rounded-lg transition text-xs shadow-sm border border-slate-300 cursor-pointer disabled:opacity-60"
           >
-            <ArrowLeft className="w-3.5 h-3.5 text-slate-700" />
-            <span className="text-slate-800">Kembali</span>
+            {isReturning ? (
+              <RefreshCw className="w-3.5 h-3.5 text-slate-700 animate-spin" />
+            ) : (
+              <ArrowLeft className="w-3.5 h-3.5 text-slate-700" />
+            )}
+            <span className="text-slate-800">{isReturning ? 'Menyimpan...' : 'Kembali'}</span>
           </button>
 
           {/* ── Tombol Quick Guide Modal (Hanya Tampil untuk User Rig / Non-Admin) ── */}
@@ -326,30 +344,36 @@ export default function FormActionHeader({
               </span>
             )
           ) : (
-            <div className="flex items-center space-x-2">
+            <div className="flex items-center space-x-2 flex-wrap gap-y-1">
               {/* Badge Draft */}
               <span className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full text-[11px] font-bold bg-amber-100 text-amber-800 border border-amber-300">
                 <Clock className="w-3 h-3 text-amber-700" />
                 <span>Draft (Sedang Diisi)</span>
               </span>
 
-              {/* Auto-Save Realtime Indicator */}
-              {saveState === 'saving' && (
-                <span className="flex items-center space-x-1 text-[11px] text-blue-700 font-semibold">
+              {/* Auto-Save / Manual Draft Indicator */}
+              {(saveState === 'saving' || savingDraft) && (
+                <span className="flex items-center space-x-1 px-2 py-0.5 rounded-full bg-blue-50 border border-blue-200 text-[11px] text-blue-700 font-semibold">
                   <RefreshCw className="w-3 h-3 animate-spin" />
-                  <span>Menyimpan otomatis...</span>
+                  <span>Menyimpan draft...</span>
                 </span>
               )}
-              {saveState === 'saved' && (
-                <span className="flex items-center space-x-1 text-[11px] text-emerald-700 font-semibold">
-                  <CheckCircle2 className="w-3 h-3" />
-                  <span>Auto-save aktif</span>
+              {saveState === 'saved' && !savingDraft && !isDirty && (
+                <span className="inline-flex items-center space-x-1 px-2.5 py-0.5 rounded-full bg-emerald-50 border border-emerald-200 text-[11px] text-emerald-700 font-bold">
+                  <CheckCircle2 className="w-3 h-3 text-emerald-600" />
+                  <span>Draft Tersimpan</span>
                 </span>
               )}
-              {saveState === 'error' && (
+              {isDirty && saveState !== 'saving' && !savingDraft && saveState !== 'error' && (
+                <span className="inline-flex items-center space-x-1 px-2 py-0.5 rounded-full bg-slate-100 border border-slate-200 text-[11px] text-slate-600 font-medium">
+                  <Clock className="w-3 h-3 text-amber-600" />
+                  <span>Perubahan belum disimpan</span>
+                </span>
+              )}
+              {saveState === 'error' && !savingDraft && (
                 <span className="flex items-center space-x-1 text-[11px] text-rose-600 font-semibold">
                   <AlertCircle className="w-3 h-3" />
-                  <span>Gagal auto-save</span>
+                  <span>Gagal simpan draft</span>
                 </span>
               )}
             </div>

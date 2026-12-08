@@ -542,20 +542,24 @@ export default function AnalyticsPage() {
           const activeClosedCases = activeForm?.closed_cases ?? activeForm?.closedCount ?? 0;
 
           const activeAllComponents = (activeForm?.components && activeForm.components.length > 0)
-            ? activeForm.components.map(c => ({ name: c.componentName || c.name, count: c.count }))
+            ? activeForm.components.map(c => ({
+                name: c.name || c.componentName,
+                count: c.count,
+                rigs: Array.isArray(c.rigs) && c.rigs.length > 0
+                  ? c.rigs
+                  : (c.rigsDetail ? c.rigsDetail.map(r => r.rig_name || r.label) : (activeForm.affected_rigs_names || []))
+              }))
             : (activeForm?.top_components && activeForm.top_components.length > 0)
-              ? activeForm.top_components.map(c => ({ name: c.name, count: c.count }))
+              ? activeForm.top_components.map(c => ({
+                  name: c.name,
+                  count: c.count,
+                  rigs: activeForm.affected_rigs_names || []
+                }))
               : activeForm?.topComponent && activeForm.topComponent !== 'Nihil'
-                ? [{ name: activeForm.topComponent, count: activeTotalCases }]
+                ? [{ name: activeForm.topComponent, count: activeTotalCases, rigs: activeForm.affected_rigs_names || [] }]
                 : [];
 
-          const activeRigBadges = (activeForm?.affected_rigs && activeForm.affected_rigs.length > 0)
-            ? activeForm.affected_rigs
-            : (activeForm?.affected_rigs_detail && activeForm.affected_rigs_detail.length > 0)
-              ? activeForm.affected_rigs_detail.map(r => r.label || r.rig_name)
-              : selectedRig !== 'ALL'
-                ? [selectedRig.startsWith('Rig') ? selectedRig : `Rig ${selectedRig}`]
-                : ['-'];
+          const totalCompFrequency = activeAllComponents.reduce((acc, c) => acc + (c.count || 0), 0);
 
           return (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 items-stretch">
@@ -578,9 +582,9 @@ export default function AnalyticsPage() {
                         key={form.formKey}
                         onMouseEnter={() => setActiveFormKey(form.formKey)}
                         onClick={() => setActiveFormKey(form.formKey)}
-                        className={`flex items-center gap-2.5 py-1.5 px-3 rounded-lg transition-all select-none cursor-pointer border ${
+                        className={`flex items-center gap-2.5 py-2 px-3 rounded-lg transition-all select-none cursor-pointer border ${
                           isSelected
-                            ? 'bg-slate-100 dark:bg-slate-800 ring-1 ring-slate-300 dark:ring-slate-700 border-slate-300/80 dark:border-slate-600 font-semibold shadow-2xs'
+                            ? 'bg-blue-50/70 dark:bg-blue-950/40 border-l-[3px] border-l-blue-600 border-t-blue-200/50 border-r-blue-200/50 border-b-blue-200/50 dark:border-blue-900/50 font-semibold text-blue-950 dark:text-blue-100 shadow-2xs'
                             : 'bg-slate-50/60 dark:bg-slate-800/40 hover:bg-slate-100/90 dark:hover:bg-slate-800/90 border-transparent hover:border-slate-200 dark:hover:border-slate-700/60 text-slate-700 dark:text-slate-300'
                         }`}
                       >
@@ -589,14 +593,14 @@ export default function AnalyticsPage() {
                           {form.formName}
                         </div>
 
-                        {/* Tengah: Batang Grafik Horizontal Stacked Bar */}
+                        {/* Tengah: Batang Grafik Horizontal dengan Track Abu-abu Penuh */}
                         <div className="flex-1 flex items-center min-w-0">
-                          <div
-                            className="h-3 rounded-full overflow-hidden flex bg-slate-200/60 dark:bg-slate-700/60 transition-all duration-300 w-full"
-                            style={{ maxWidth: `${containerWidthPct}%` }}
-                          >
+                          <div className="w-full h-2.5 bg-slate-100 dark:bg-slate-800 rounded-full overflow-hidden flex">
                             {totalCases > 0 ? (
-                              <>
+                              <div
+                                className="h-full rounded-full overflow-hidden flex transition-all duration-300"
+                                style={{ width: `${containerWidthPct}%` }}
+                              >
                                 {openCases > 0 && (
                                   <div
                                     className="h-full bg-rose-500 transition-all duration-500"
@@ -609,16 +613,16 @@ export default function AnalyticsPage() {
                                     style={{ width: `${closedPct}%` }}
                                   />
                                 )}
-                              </>
+                              </div>
                             ) : (
-                              <div className="w-full h-full bg-slate-100 dark:bg-slate-800/90" />
+                              <div className="w-full h-full bg-slate-100 dark:bg-slate-800" />
                             )}
                           </div>
                         </div>
 
                         {/* Kanan: Angka Kasus Ringkas */}
                         <div className="w-16 shrink-0 text-right text-xs font-bold text-slate-600 dark:text-slate-300">
-                          {totalCases > 0 ? `${totalCases} Kasus` : '0'}
+                          {totalCases > 0 ? `${totalCases} Temuan` : '0'}
                         </div>
                       </div>
                     );
@@ -626,96 +630,98 @@ export default function AnalyticsPage() {
                 </div>
               </div>
 
-              {/* SISI KANAN (lg:col-span-5, ~42% lebar): Panel Detail Permanen (Docked) */}
+              {/* SISI KANAN (lg:col-span-5, ~42% lebar): Panel Detail Permanen (Docked, Terang & Terintegrasi) */}
               <div className="lg:col-span-5 flex flex-col">
-                <div className="bg-slate-900 text-white rounded-xl p-4 border border-slate-800 flex flex-col justify-between h-full min-h-[260px] shadow-sm">
+                <div className="bg-slate-50 dark:bg-slate-800/40 border border-slate-200 dark:border-slate-800 rounded-xl p-5 flex flex-col gap-4 h-full min-h-[260px] shadow-2xs">
                   {activeForm ? (
-                    <div className="flex flex-col h-full justify-between space-y-3">
-                      {/* Atas: Header, Divider, Status & Rig */}
-                      <div className="space-y-2.5">
-                        {/* Header Panel Kanan: Nama Formulir & Total Kasus */}
+                    <>
+                      {/* 1. Header & Ringkasan 1 Baris */}
+                      <div className="space-y-2 pb-3 border-b border-slate-200/80 dark:border-slate-700/80">
                         <div className="flex items-start justify-between gap-2.5">
-                          <span className="font-bold text-white text-sm sm:text-base leading-snug">
+                          <h3 className="text-base font-bold text-slate-900 dark:text-white leading-snug">
                             {activeForm.formName}
-                          </span>
-                          <span className="shrink-0 text-xs font-bold px-2.5 py-0.5 rounded-full bg-slate-800 text-slate-200 border border-slate-700 whitespace-nowrap">
-                            {activeTotalCases} Kasus
+                          </h3>
+                          <span className="shrink-0 text-xs font-bold px-2.5 py-0.5 rounded-full bg-slate-200/80 dark:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-300/80 dark:border-slate-600 whitespace-nowrap">
+                            {activeTotalCases} Temuan
                           </span>
                         </div>
 
-                        {/* Garis Pembatas Tipis */}
-                        <div className="h-px bg-slate-800" />
-
-                        {activeTotalCases === 0 ? (
-                          <div className="flex items-center gap-2 py-3 text-emerald-400 text-xs font-medium">
-                            <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-400" />
-                            <span>Tidak ada temuan kerusakan pada periode ini.</span>
-                          </div>
-                        ) : (
-                          <div className="space-y-2">
-                            {/* Baris Status */}
-                            <div className="flex items-center justify-between text-xs py-0.5">
-                              <span className="text-slate-400 font-medium">Status:</span>
-                              <div className="flex items-center gap-3 font-semibold text-xs">
-                                <span className="inline-flex items-center gap-1.5 text-rose-400">
-                                  <span className="text-[10px]">●</span> Open: {activeOpenCases}
-                                </span>
-                                <span className="inline-flex items-center gap-1.5 text-emerald-400">
-                                  <span className="text-[10px]">●</span> Selesai: {activeClosedCases}
-                                </span>
-                              </div>
-                            </div>
-
-                            {/* Baris Rig Terdampak */}
-                            <div className="flex items-start justify-between gap-2 text-xs py-0.5">
-                              <span className="text-slate-400 font-medium shrink-0 mt-0.5">Rig Terdampak:</span>
-                              <div className="flex flex-wrap items-center justify-end gap-1">
-                                {activeRigBadges.map((rigStr, idx) => (
-                                  <span
-                                    key={idx}
-                                    className="px-2 py-0.5 rounded bg-blue-950/70 border border-blue-800/60 text-blue-300 text-[11px] font-semibold"
-                                  >
-                                    {rigStr}
-                                  </span>
-                                ))}
-                              </div>
-                            </div>
-                          </div>
-                        )}
+                        {/* 1 baris ringkas status: pill halus Open & Selesai */}
+                        <div className="flex items-center gap-2">
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-rose-50 dark:bg-rose-950/60 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300 text-xs font-semibold">
+                            <span className="w-1.5 h-1.5 rounded-full bg-rose-500"></span> Open: {activeOpenCases}
+                          </span>
+                          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-emerald-50 dark:bg-emerald-950/60 border border-emerald-200 dark:border-emerald-900 text-emerald-700 dark:text-emerald-300 text-xs font-semibold">
+                            <span className="w-1.5 h-1.5 rounded-full bg-emerald-500"></span> Selesai: {activeClosedCases}
+                          </span>
+                        </div>
                       </div>
 
-                      {/* Bawah: Daftar Komponen Rusak (Scrollable tanpa truncate) */}
-                      {activeTotalCases > 0 && (
-                        <div className="pt-2 border-t border-slate-800">
-                          <div className="text-[11px] uppercase font-bold tracking-wider text-slate-400 mb-2">
-                            KOMPONEN RUSAK:
+                      {/* 2. Daftar RINCIAN KOMPONEN RUSAK (Dengan Rig Langsung di Tiap Baris) */}
+                      {activeTotalCases === 0 ? (
+                        <div className="flex items-center gap-2 py-4 px-3 bg-white dark:bg-slate-800/60 rounded-lg border border-slate-200 dark:border-slate-700 text-emerald-600 dark:text-emerald-400 text-xs font-medium">
+                          <CheckCircle2 className="w-4 h-4 shrink-0 text-emerald-500" />
+                          <span>Tidak ada temuan kerusakan pada periode ini.</span>
+                        </div>
+                      ) : (
+                        <div className="flex flex-col gap-2 flex-1">
+                          <div className="text-[11px] uppercase font-bold tracking-wider text-slate-500 dark:text-slate-400">
+                            RINCIAN KOMPONEN RUSAK
                           </div>
+
                           {activeAllComponents.length > 0 ? (
-                            <div className="max-h-[155px] overflow-y-auto pr-1 space-y-1.5 custom-scrollbar">
-                              {activeAllComponents.map((comp, idx) => (
-                                <div key={idx} className="flex items-start justify-between gap-2 text-xs py-0.5">
-                                  <div className="flex items-start gap-1.5 min-w-0 flex-1">
-                                    <span className="text-amber-400 font-bold shrink-0 mt-0.5">•</span>
-                                    <span className="text-slate-200 leading-snug break-words">
-                                      {comp.name}
+                            <div className="divide-y divide-slate-200/80 dark:divide-slate-700/80 max-h-[200px] overflow-y-auto pr-1 custom-scrollbar">
+                              {activeAllComponents.map((comp, idx) => {
+                                const compRigs = Array.isArray(comp.rigs) && comp.rigs.length > 0
+                                  ? comp.rigs
+                                  : (activeForm.affected_rigs_names || []);
+
+                                return (
+                                  <div key={idx} className="flex items-center justify-between gap-3 py-2.5 first:pt-1 last:pb-1">
+                                    {/* Kiri: Nama komponen murni & badge Rig */}
+                                    <div className="flex flex-col gap-1 min-w-0 flex-1">
+                                      <span className="text-sm font-semibold text-slate-800 dark:text-slate-200 leading-snug break-words">
+                                        {comp.name}
+                                      </span>
+                                      {compRigs.length > 0 && (
+                                        <div className="flex flex-wrap items-center gap-1">
+                                          {compRigs.map((r, rIdx) => (
+                                            <span
+                                              key={rIdx}
+                                              className="inline-flex items-center bg-blue-50 dark:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[11px] font-medium px-1.5 py-0.5 rounded"
+                                            >
+                                              {r}
+                                            </span>
+                                          ))}
+                                        </div>
+                                      )}
+                                    </div>
+
+                                    {/* Kanan: Frekuensi kerusakan komponen satuan 1x, 2x */}
+                                    <span className="shrink-0 text-xs font-bold text-slate-700 dark:text-slate-300 bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 px-2 py-0.5 rounded-md shadow-2xs tabular-nums whitespace-nowrap ml-2">
+                                      {comp.count}x
                                     </span>
                                   </div>
-                                  <span className="shrink-0 font-bold text-amber-400 text-xs tabular-nums whitespace-nowrap ml-2">
-                                    {comp.count} kasus
-                                  </span>
-                                </div>
-                              ))}
+                                );
+                              })}
                             </div>
                           ) : (
-                            <div className="text-xs text-slate-400 italic">
+                            <div className="text-xs text-slate-400 dark:text-slate-500 italic py-2">
                               Tidak ada rincian komponen rusak
                             </div>
                           )}
+
+                          {/* Keterangan mini di footer panel jika total frekuensi komponen > total laporan */}
+                          {totalCompFrequency > activeTotalCases && (
+                            <p className="text-[11px] text-slate-400 dark:text-slate-500 italic mt-auto pt-2 border-t border-slate-200/60 dark:border-slate-700/60">
+                              *1 laporan temuan dapat mencakup lebih dari 1 komponen rusak.
+                            </p>
+                          )}
                         </div>
                       )}
-                    </div>
+                    </>
                   ) : (
-                    <div className="flex items-center justify-center h-full text-center text-slate-500 text-xs">
+                    <div className="flex items-center justify-center h-full text-center text-slate-400 text-xs">
                       Pilih formulir untuk melihat detail kerusakan
                     </div>
                   )}

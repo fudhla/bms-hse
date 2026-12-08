@@ -276,7 +276,9 @@ export default function AIFormBuilder() {
     : [
         { id: 'hf_1', label: 'Date of Inspection / Tgl Pemeriksaan :', type: 'date', value: inspectionDate, required: true },
         { id: 'hf_2', label: 'Last Inspection Date / Tgl Pemeriksaan Terakhir :', type: 'date', value: lastInspectionDate, required: true },
-        { id: 'hf_3', label: 'Rig No / Dept. :', type: 'text', value: formSchema.rigName || '' }
+        { id: 'hf_3', label: 'Rig No / Dept. :', type: 'text', value: formSchema.rigName || '' },
+        { id: 'hf_4', label: 'Lokasi / Location :', type: 'text', value: '', required: true, placeholder: 'Masukkan lokasi operasional (misal: Duri Field, Well #12, Yard)' },
+        { id: 'hf_5', label: 'Status Rig :', type: 'text', value: '', required: true, placeholder: 'Masukkan status rig (misal: Operating, Standby, Moving)' }
       ];
 
   const handleUpdateHeaderField = (index, field, value) => {
@@ -1343,74 +1345,172 @@ export default function AIFormBuilder() {
               </div>
             </div>
 
-            {/* 2. PARAMETER INSPEKSI & RIG METADATA BOX (100% DINAMIS: BISA DIEDIT, DITAMBAH, DIHAPUS) */}
-            <div className="my-4 text-xs font-semibold space-y-2">
-              {effectiveHeaderFields.map((hf, hfIdx) => (
-                <div key={hf.id || hfIdx} className="grid grid-cols-12 items-center gap-2 group">
-                  {/* Label Parameter */}
-                  <div className="col-span-5 sm:col-span-4 flex items-center">
-                    {paperEditMode ? (
-                      <input
-                        type="text"
-                        value={hf.label}
-                        onChange={(e) => handleUpdateHeaderField(hfIdx, 'label', e.target.value)}
-                        placeholder="Nama Parameter..."
-                        className="w-full text-slate-800 font-semibold text-xs border-b border-dashed border-slate-300 hover:border-blue-400 focus:border-blue-500 bg-transparent focus:outline-none py-0.5"
-                        title="Klik untuk mengedit tulisan label parameter"
-                      />
-                    ) : (
-                      <span className="text-slate-800">{hf.label}</span>
-                    )}
-                  </div>
+            {/* 2. PARAMETER INSPEKSI & RIG METADATA BOX (2 Kolom Simetris Sesuai Format Resmi K3) */}
+            <div className="my-4 border-t-2 border-slate-800 p-4 sm:p-5 bg-white text-xs">
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-x-10 gap-y-3">
+                {/* Kolom Kiri */}
+                <div className="space-y-2.5">
+                  {effectiveHeaderFields.slice(0, Math.max(3, Math.ceil(effectiveHeaderFields.length / 2))).map((hf, relIdx) => {
+                    const hfIdx = relIdx;
+                    return (
+                      <div key={hf.id || hfIdx} className="flex flex-col">
+                        <div className="flex items-center space-x-2">
+                          {paperEditMode ? (
+                            <input
+                              type="text"
+                              value={hf.label}
+                              onChange={(e) => handleUpdateHeaderField(hfIdx, 'label', e.target.value)}
+                              placeholder="Nama Parameter..."
+                              className="w-[140px] sm:w-[160px] text-slate-800 font-semibold text-[11px] sm:text-xs border-b border-dashed border-slate-300 hover:border-blue-400 focus:border-blue-500 bg-transparent focus:outline-none py-0.5 flex-shrink-0"
+                              title="Klik untuk mengedit tulisan label parameter"
+                            />
+                          ) : (
+                            <label className="w-[140px] sm:w-[160px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0 leading-tight">
+                              {hf.label.replace(/\s*:?\s*$/, '')} {hf.required && <span className="text-rose-500 font-bold">*</span>}
+                            </label>
+                          )}
+                          <span className="font-normal text-slate-700 flex-shrink-0">:</span>
 
-                  {/* Input / Nilai Parameter */}
-                  <div className="col-span-6 sm:col-span-4 flex items-center">
-                    {hf.type === 'date' ? (
-                      <input
-                        type="date"
-                        value={hf.value || (hfIdx === 0 ? inspectionDate : (hfIdx === 1 ? lastInspectionDate : ''))}
-                        onChange={(e) => {
-                          if (hfIdx === 0) setInspectionDate(e.target.value);
-                          if (hfIdx === 1) setLastInspectionDate(e.target.value);
-                          handleUpdateHeaderField(hfIdx, 'value', e.target.value);
-                        }}
-                        className="w-full font-mono text-xs border-b border-slate-400 pb-0.5 focus:outline-none bg-transparent"
-                      />
-                    ) : (
-                      <input
-                        type="text"
-                        value={hf.value || ''}
-                        onChange={(e) => handleUpdateHeaderField(hfIdx, 'value', e.target.value)}
-                        placeholder=""
-                        className="w-full font-mono text-xs text-slate-900 border-b border-slate-400 pb-0.5 bg-transparent focus:outline-none"
-                      />
-                    )}
-                  </div>
+                          {hf.type === 'date' ? (
+                            <input
+                              type="date"
+                              value={hf.value || (hfIdx === 0 ? inspectionDate : (hfIdx === 1 ? lastInspectionDate : ''))}
+                              onChange={(e) => {
+                                if (hfIdx === 0) setInspectionDate(e.target.value);
+                                if (hfIdx === 1) setLastInspectionDate(e.target.value);
+                                handleUpdateHeaderField(hfIdx, 'value', e.target.value);
+                              }}
+                              className="flex-1 font-mono text-xs border-b border-slate-800 rounded-none px-1 py-0.5 focus:outline-none bg-transparent"
+                            />
+                          ) : (hf.type === 'select' && !String(hf.label || '').toLowerCase().includes('status rig')) ? (
+                            <select
+                              value={hf.value || ''}
+                              onChange={(e) => handleUpdateHeaderField(hfIdx, 'value', e.target.value)}
+                              className="flex-1 font-mono text-xs text-slate-900 border-b border-slate-800 rounded-none px-1 py-0.5 bg-transparent focus:outline-none cursor-pointer"
+                            >
+                              <option value="">-- Pilih Opsi --</option>
+                              {(hf.options || []).map(opt => (
+                                <option key={opt} value={opt}>{opt}</option>
+                              ))}
+                            </select>
+                          ) : (
+                            <input
+                              type="text"
+                              value={hf.value || ''}
+                              onChange={(e) => handleUpdateHeaderField(hfIdx, 'value', e.target.value)}
+                              placeholder={String(hf.label || '').toLowerCase().includes('status rig') ? 'Masukkan status rig (misal: Operating, Standby, Moving)' : (hf.placeholder || '')}
+                              className="flex-1 font-mono text-xs text-slate-900 border-b border-slate-800 rounded-none px-1 py-0.5 bg-transparent focus:outline-none"
+                            />
+                          )}
 
-                  {/* Aksi di Mode Edit: Tipe & Hapus */}
-                  {paperEditMode && (
-                    <div className="col-span-1 sm:col-span-4 flex items-center gap-1.5">
-                      <select
-                        value={hf.type || 'text'}
-                        onChange={(e) => handleUpdateHeaderField(hfIdx, 'type', e.target.value)}
-                        className="text-[10px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded px-1.5 py-0.5 font-mono text-slate-600 dark:text-slate-300 cursor-pointer"
-                        title="Ubah jenis parameter (Teks atau Tanggal)"
-                      >
-                        <option value="text">Teks / Garis</option>
-                        <option value="date">Tanggal</option>
-                      </select>
-                      <button
-                        type="button"
-                        onClick={() => handleDeleteHeaderField(hfIdx)}
-                        className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
-                        title="Hapus parameter ini"
-                      >
-                        <Trash2 className="w-3.5 h-3.5" />
-                      </button>
-                    </div>
-                  )}
+                          {paperEditMode && (
+                            <div className="flex items-center gap-1 flex-shrink-0">
+                              <select
+                                value={hf.type || 'text'}
+                                onChange={(e) => handleUpdateHeaderField(hfIdx, 'type', e.target.value)}
+                                className="text-[10px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded px-1 py-0.5 font-mono text-slate-600 dark:text-slate-300 cursor-pointer"
+                                title="Ubah jenis parameter"
+                              >
+                                <option value="text">Teks</option>
+                                <option value="date">Tanggal</option>
+                                <option value="select">Dropdown</option>
+                              </select>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteHeaderField(hfIdx)}
+                                className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                                title="Hapus parameter ini"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
                 </div>
-              ))}
+
+                {/* Kolom Kanan */}
+                <div className="space-y-2.5">
+                  {effectiveHeaderFields.slice(Math.max(3, Math.ceil(effectiveHeaderFields.length / 2))).map((hf, relIdx) => {
+                    const splitPoint = Math.max(3, Math.ceil(effectiveHeaderFields.length / 2));
+                    const hfIdx = splitPoint + relIdx;
+                    return (
+                      <div key={hf.id || hfIdx} className="flex flex-col">
+                        <div className="flex items-center space-x-2">
+                          {paperEditMode ? (
+                            <input
+                              type="text"
+                              value={hf.label}
+                              onChange={(e) => handleUpdateHeaderField(hfIdx, 'label', e.target.value)}
+                              placeholder="Nama Parameter..."
+                              className="w-[140px] sm:w-[160px] text-slate-800 font-semibold text-[11px] sm:text-xs border-b border-dashed border-slate-300 hover:border-blue-400 focus:border-blue-500 bg-transparent focus:outline-none py-0.5 flex-shrink-0"
+                              title="Klik untuk mengedit tulisan label parameter"
+                            />
+                          ) : (
+                            <label className="w-[140px] sm:w-[160px] font-normal text-slate-800 text-[11px] sm:text-xs flex-shrink-0 leading-tight">
+                              {hf.label.replace(/\s*:?\s*$/, '')} {hf.required && <span className="text-rose-500 font-bold">*</span>}
+                            </label>
+                          )}
+                          <span className="font-normal text-slate-700 flex-shrink-0">:</span>
+
+                          {hf.type === 'date' ? (
+                            <input
+                              type="date"
+                              value={hf.value || ''}
+                              onChange={(e) => handleUpdateHeaderField(hfIdx, 'value', e.target.value)}
+                              className="flex-1 font-mono text-xs border-b border-slate-800 rounded-none px-1 py-0.5 focus:outline-none bg-transparent"
+                            />
+                          ) : (hf.type === 'select' && !String(hf.label || '').toLowerCase().includes('status rig')) ? (
+                            <select
+                              value={hf.value || ''}
+                              onChange={(e) => handleUpdateHeaderField(hfIdx, 'value', e.target.value)}
+                              className="flex-1 font-mono text-xs text-slate-900 border-b border-slate-800 rounded-none px-1 py-0.5 bg-transparent focus:outline-none cursor-pointer"
+                            >
+                              <option value="">-- Pilih Opsi --</option>
+                              {(hf.options || []).map(opt => (
+                                <option key={opt} value={opt}>{opt}</option>
+                              ))}
+                            </select>
+                          ) : (
+                            <input
+                              type="text"
+                              value={hf.value || ''}
+                              onChange={(e) => handleUpdateHeaderField(hfIdx, 'value', e.target.value)}
+                              placeholder={String(hf.label || '').toLowerCase().includes('status rig') ? 'Masukkan status rig (misal: Operating, Standby, Moving)' : (hf.placeholder || '')}
+                              className="flex-1 font-mono text-xs text-slate-900 border-b border-slate-800 rounded-none px-1 py-0.5 bg-transparent focus:outline-none"
+                            />
+                          )}
+
+                          {paperEditMode && (
+                            <div className="flex items-center gap-1 flex-shrink-0">
+                              <select
+                                value={hf.type || 'text'}
+                                onChange={(e) => handleUpdateHeaderField(hfIdx, 'type', e.target.value)}
+                                className="text-[10px] bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded px-1 py-0.5 font-mono text-slate-600 dark:text-slate-300 cursor-pointer"
+                                title="Ubah jenis parameter"
+                              >
+                                <option value="text">Teks</option>
+                                <option value="date">Tanggal</option>
+                                <option value="select">Dropdown</option>
+                              </select>
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteHeaderField(hfIdx)}
+                                className="p-1 rounded text-slate-400 hover:text-rose-600 hover:bg-rose-50 transition cursor-pointer"
+                                title="Hapus parameter ini"
+                              >
+                                <Trash2 className="w-3.5 h-3.5" />
+                              </button>
+                            </div>
+                          )}
+                        </div>
+                      </div>
+                    );
+                  })}
+                </div>
+              </div>
 
               {/* Tombol Tambah Parameter di Lembar Kertas */}
               {paperEditMode && (
